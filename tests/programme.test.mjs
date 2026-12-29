@@ -32,3 +32,11 @@ test('parties d’un fichier Guitar Pro', async () => {
   const { parties, choisirPartie } = await import('../js/tablature.js'), l = parties([['Accords'], ['Rythmique 1ère Partie'], [''], ['Rythmique 2ème Partie'], ['DCV'], ['Jam Along'], ['Couplet'], ['']].map(([nom], i) => ({ i, nom })));
   assert.deepEqual(l.map(s => [s.de, s.a]), [[0, 0], [1, 2], [3, 3], [5, 7], [6, 7]]); assert.equal(choisirPartie(l, 'jam'), 3); assert.equal(choisirPartie(l, 'lecon', 'Rythmique, partie 2'), 2); assert.equal(choisirPartie(l, 'lecon', 'Introduction'), 0); assert.equal(choisirPartie(l, 'lecon', 'Jam along'), 3);
 });
+test('courbe, temps et objectif d’un morceau', () => {
+  const J = [{ jour: '2027-01-05', tempos: { a: 60 }, temps: { a: 8.5 } }, { jour: '2027-01-04', tempos: { a: 50, b: 55 }, temps: { b: 4 } }, { jour: '2027-01-05', tempos: { a: 65 }, temps: { a: 2 } }, { jour: '2026-12-01', min: 10 }];
+  assert.deepEqual(G.courbe(J, ['a', 'b']), [{ jour: '2027-01-04', t: 55 }, { jour: '2027-01-05', t: 65 }]);
+  assert.deepEqual(G.temps(J, ['a']), { min: 10.5, fois: 2, dernier: '2027-01-05' });
+  assert.equal(G.temps(J, ['a', 'b'], '2027-01-04', '2027-01-04').min, 4);
+  assert.deepEqual(G.chemin(65, 92, '2027-02-02', '2027-01-05'), { reste: 27, sem: 4, parSem: 6.8 });
+  assert.equal(G.chemin(95, 92, null, '2027-01-05').reste, 0);
+});

@@ -105,6 +105,18 @@ export function bilan(P, E, J, j) {
   const w = Math.max(0, Math.floor(ecart(lundi(P.debut), d0) / 7));
   return { lundi: d0, seances: l.length, jours: jours(l), prevus: d0 < lundi(P.debut) ? 0 : phase(P, E, j, w).jours, min: som(l), minAvant: som(av), parJour: [0, 1, 2, 3, 4, 5, 6].map(n => som(l.filter(e => e.jour === plus(d0, n)))), tempos: t, reprendre: [...new Set(dern.map(e => e.reprendre).filter(Boolean))], resiste: Object.entries(res).sort((a, b) => b[1] - a[1]), gene: Math.max(-1, ...l.map(e => e.confort ?? -1)) };
 }
+/* ---- Morceaux ---- */
+/* Un point par jour : le meilleur tempo noté ce jour-là pour ces identifiants. */
+export function courbe(J, ids) {
+  const p = {}; for (const e of J) for (const k of ids) if (e.tempos?.[k]) p[e.jour] = Math.max(p[e.jour] || 0, e.tempos[k]);
+  return Object.entries(p).sort((a, b) => a[0] < b[0] ? -1 : 1).map(([jour, t]) => ({ jour, t }));
+}
+/* Minutes jouées, nombre de séances et dernier jour. Les séances d'avant cette mesure ne comptent pas. */
+export function temps(J, ids, de = '', a = '9') {
+  const l = J.filter(e => e.jour >= de && e.jour <= a && ids.some(k => e.temps?.[k])); return { min: l.reduce((s, e) => s + ids.reduce((x, k) => x + (e.temps[k] || 0), 0), 0), fois: l.length, dernier: l.map(e => e.jour).sort().at(-1) || '' };
+}
+/* Ce qu'il reste à gagner avant la date de l'objectif. */
+export function chemin(t, but, date, j) { const reste = Math.max(0, but - t), sem = date ? ecart(j, date) / 7 : null; return { reste, sem, parSem: reste && sem > 0 ? Math.ceil(reste / Math.max(1, sem) * 10) / 10 : null }; }
 /* Vrai après quatre semaines de réponses sans aucune gêne. */
 export function calme(P, J, j) { const l = J.filter(x => x.confort != null && x.jour >= P.debut), r = l.filter(x => ecart(x.jour, j) < 28); return r.length >= 8 && r.every(x => !x.confort) && l.some(x => ecart(x.jour, j) >= 27); }
 
@@ -138,4 +150,4 @@ export function alleger(P) {
 }
 /* Passages ajustés ou créés pendant un essai, à proposer en sortant. */
 export const passagesChanges = (essai, vrai) => essai.boucles.filter(b => { const v = vrai.boucles.find(y => y.id === b.id); return !v || v.a !== b.a || v.b !== b.b || v.nom !== b.nom; });
-export const etatNeuf = () => ({ items: {}, dep: {}, decal: 0, tempos: {}, notes: {}, parties: {}, assoc: {}, chansons: {}, tabs: {}, docs: {}, boucles: [], extras: [], bilansVus: {}, sansQuestions: false, auto: false });
+export const etatNeuf = () => ({ items: {}, dep: {}, decal: 0, tempos: {}, notes: {}, parties: {}, assoc: {}, chansons: {}, tabs: {}, docs: {}, perso: [], buts: {}, boucles: [], extras: [], bilansVus: {}, sansQuestions: false, auto: false });
