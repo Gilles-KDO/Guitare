@@ -22,12 +22,27 @@ class Piste {
   fermer() { this.el?.pause(); if (this.url) URL.revokeObjectURL(this.url); this.el = this.url = null; }
 }
 /* Instant de chaque mesure du jam dans la piste. Calculé une fois par fichier, puis gardé. */
-async function calage(at, score, settings, fichier, bpm) {
+async function calage(at, score, settings, fichier, bpm, visee) {
   const m = new at.midi.MidiFile(), g = new at.midi.MidiFileGenerator(score, settings, new at.midi.AlphaSynthMidiFileHandler(m)); g.generate();
   const l = barresJam(score, g.tickLookup), t0 = l[0].start, notes = m.events.filter(e => e.type === 0x90 && e.tick >= t0).map(e => [(e.tick - t0) / 960, e.noteKey, 1]);
   const oct = await fichier.arrayBuffer(), d = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(oct), x = Float32Array.from(d.getChannelData(0)); if (d.numberOfChannels > 1) { const y = d.getChannelData(1); for (let i = 0; i < x.length; i++) x[i] = (x[i] + y[i]) / 2; }
   const w = new Worker(new URL('./caler.js', import.meta.url), { type: 'module' });
-  try { return await new Promise((ok, non) => { w.onmessage = e => e.data.erreur ? non(new Error(e.data.erreur)) : ok(e.data); w.onerror = () => non(new Error('calage')); w.postMessage([x, notes, l.map(b => (b.start - t0) / 960), (l.at(-1).end - t0) / 960, bpm], [x.buffer]); }); } finally { w.terminate(); }
+  try { return await new Promise((ok, non) => { w.onmessage = e => e.data.erreur ? non(new Error(e.data.erreur)) : ok(e.data); w.onerror = () => non(new Error('calage')); w.postMessage([x, notes, l.map(b => (b.start - t0) / 960), (l.at(-1).end - t0) / 960, bpm, visee], [x.buffer]); }); } finally { w.terminate(); }
+}
+/* Piste sans tempo dans son nom : on le mesure, on la cale sur la partition, et l'on garde les mesures jouées avec leurs parties. */
+export async function preparer(doc, son, visee) {
+  const at = await import('../vendor/alphatab/alphaTab.min.mjs'), settings = new at.Settings(), score = at.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(await doc.arrayBuffer()), settings);
+  const m = new at.midi.MidiFile(), g = new at.midi.MidiFileGenerator(score, settings, new at.midi.AlphaSynthMidiFileHandler(m)); g.generate();
+  return { ...await calage(at, score, settings, son, null, visee), i: barresJam(score, g.tickLookup).map(b => b.masterBar.index), l: parties(nommees(score)) };
+}
+/* Mesures d'une étape, d'après son nom : « intro et couplet 1 », « refrain 1 », « première moitié ». l : parties, i : mesures dans l'ordre joué.
+   Rend [première, dernière, rang de la première, rang de la dernière], reprises comprises. */
+const MOTS = [/intro/i, /couplet|verse/i, /refrain|chorus/i, /instru|interlude/i, /pont|bridge/i, /solo/i];
+export function mesuresEtape(l, i, nom = '') {
+  const v = MOTS.filter(m => m.test(nom)).map(m => l.find(s => m.test(s.nom))).filter(Boolean);
+  if (/moitié/i.test(nom)) v.push({ de: 0, a: l.find(s => MOTS[3].test(s.nom))?.a ?? l[Math.floor((l.length - 1) / 2)]?.a });
+  if (!v.length || v.some(s => s.a == null)) return null; const de = Math.min(...v.map(s => s.de)), a = Math.max(...v.map(s => s.a)), n = i.indexOf(de), z = i.findIndex((b, k) => k > n && b > a);
+  return n < 0 ? null : [de, a, n, (z < 0 ? i.length : z) - 1];
 }
 function barresJam(score, c) { const p = parties(nommees(score)), j = p.find(s => /jam\s*along/i.test(s.nom)); return c.masterBars.filter(b => b.masterBar.index >= (j?.de || 0)); }
 const nommees = s => s.masterBars.map((m, i) => ({ i, nom: m.section && (m.section.text || m.section.marker) }));
@@ -45,7 +60,7 @@ export const gp = {
       });
       api.error.on(e => { if (!ici() || this.pret) return; console.warn(e); this.erreur = 'Ce fichier Guitar Pro ne s’ouvre pas.'; this.auBouger?.(); });
       api.scoreLoaded.on(s => { if (!ici()) return; this.score = s; this.tempo = o.piste?.bpm || Math.round(s.tempo); this.liste = parties(nommees(s)); if (o.piste) { const j = this.liste.findIndex(x => /jam\s*along/i.test(x.nom)); if (j > 0) this.liste = this.liste.slice(j); } this.partie = choisirPartie(this.liste, o.contexte, o.partie); this.bpm = o.bpm || this.tempo; });
-      api.playerReady.on(() => { if (!ici() || this.pret) return; this.pret = true; this.regler(o); const m = o.mesures || o.secondes && this.t && this.barresDe(...o.secondes); if (!m) this.aller(this.partie); else { this.choisirMesures(m); this.choisi = !o.mesures; } this.auBouger?.(); });
+      api.playerReady.on(() => { if (!ici() || this.pret) return; this.pret = true; this.regler(o); const m = o.mesures || (o.secondes && this.t ? this.barresDe(...o.secondes) : o.etape && mesuresEtape(this.liste, api.tickCache.masterBars.map(b => b.masterBar.index), o.etape)); if (!m) this.aller(this.partie); else { this.choisirMesures(m); this.choisi = !o.mesures; const k = this.liste.findIndex(s => s.de === m[0] && s.a === m[1]); this.partie = k < 0 ? -2 : k; } this.auBouger?.(); });
       api.soundFontLoad.on(e => { if (ici()) { const p = e.total ? Math.round(e.loaded / e.total * 100) : 0; if (p !== this.chargement) { this.chargement = p; this.auBouger?.(); } } });
       api.playerStateChanged.on(e => { if (!ici()) return; const j = e.state === 1; if (j !== this.joue) { this.joue = j; this.auBouger?.(); } });
       /* Un clic place le curseur, un glissé choisit des mesures : c'est alors ce passage qui joue. */
@@ -78,11 +93,11 @@ export const gp = {
   aller(i) { this.partie = i; const b = this.bornes(i); if (!b) return; this._r = b; this.api.playbackRange = i < 0 ? null : { startTick: b[0], endTick: b[1] }; this.api.tickPosition = b[0]; this.choisi = false; this._m = null; this.tours = 0; this.api.clearPlaybackRangeHighlight?.(); this.hote.classList.remove('choisi'); setTimeout(() => this.api?.scrollToCursor(), 60); },
   /* Mesures du passage en cours : première, dernière (comptées depuis 0), et rang dans l'ordre joué, car une reprise repasse par les mêmes mesures. */
   mesures() { const r = this.api?.playbackRange, l = this.api?.tickCache?.masterBars; if (!r || !l) return null; const n = l.findIndex(b => b.end > r.startTick), x = l.filter(b => b.end > r.startTick && b.start < r.endTick).map(b => b.masterBar.index); return x.length ? [Math.min(...x), Math.max(...x), n] : null; },
-  choisirMesures([de, a, n]) { const l = this.api?.tickCache?.masterBars; if (!l) return; const i = l[n]?.masterBar.index === de ? n : l.findIndex(b => b.masterBar.index === de), j = l.findIndex((b, k) => k >= i && b.masterBar.index === a); if (i < 0 || j < 0) return; this._soi = true; this._r = [l[i].start, l[j].end]; this.api.playbackRange = { startTick: l[i].start, endTick: l[j].end }; this.api.tickPosition = l[i].start; this._soi = false; this.choisi = false; this.tours = 0; this.hote.classList.add('choisi'); this._m = [de, a]; this.surligner(); setTimeout(() => this.api?.scrollToCursor(), 60); },
+  choisirMesures([de, a, n, z]) { const l = this.api?.tickCache?.masterBars; if (!l) return; const i = l[n]?.masterBar.index === de ? n : l.findIndex(b => b.masterBar.index === de), j = l[z]?.masterBar.index === a ? z : l.findIndex((b, k) => k >= i && b.masterBar.index === a); if (i < 0 || j < 0) return; this._soi = true; this._r = [l[i].start, l[j].end]; this.api.playbackRange = { startTick: l[i].start, endTick: l[j].end }; this.api.tickPosition = l[i].start; this._soi = false; this.choisi = false; this.tours = 0; this.hote.classList.add('choisi'); this._m = [de, a]; this.surligner(); setTimeout(() => this.api?.scrollToCursor(), 60); },
   surligner() { if (!this._m || !this.api?.highlightPlaybackRange) return; const t = this.api.tracks?.[0] || this.score.tracks[0], b = i => t.staves[0].bars[i].voices[0].beats, x = b(this._m[0])[0], y = b(this._m[1]).at(-1); if (x && y) this.api.highlightPlaybackRange(x, y); },
   /* Correspondance entre mesures et secondes de la piste. */
   secondes() { const r = this.api?.playbackRange; if (!r || !this.t) return null; const i = this.barres.findIndex(b => b.end > r.startTick), j = this.barres.findLastIndex(b => b.start < r.endTick), f = v => Math.round((v + this.decal) * 10) / 10; return i < 0 || j < i ? null : [Math.max(0, f(this.t[i])), this.t[j + 1] ? f(this.t[j + 1]) : null]; },
-  barresDe(a, b) { const t = this.t, d = this.decal, i = Math.max(0, t.findLastIndex(v => v + d <= a + .4)), j = b == null ? t.length - 1 : Math.max(i, t.findLastIndex(v => v + d < b - .4)); return [this.barres[i].masterBar.index, this.barres[j].masterBar.index, this.api.tickCache.masterBars.findIndex(b => b.start === this.barres[i].start)]; },
+  barresDe(a, b) { const t = this.t, d = this.decal, i = Math.max(0, t.findLastIndex(v => v + d <= a + .4)), j = b == null ? t.length - 1 : Math.max(i, t.findLastIndex(v => v + d < b - .4)); const n = this.api.tickCache.masterBars.findIndex(b => b.start === this.barres[i].start); return [this.barres[i].masterBar.index, this.barres[j].masterBar.index, n, n + j - i]; },
   debut() { const r = this.api?.playbackRange; if (this.api) { this.api.tickPosition = r ? r.startTick : this.bornes(-1)?.[0] || 0; setTimeout(() => this.api?.scrollToCursor(), 60); } },
   lire() { if (this.pret) this.api.playPause(); },
   pause() { if (this.joue) this.api.pause(); },

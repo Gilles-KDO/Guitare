@@ -35,11 +35,37 @@ function traitsNotes(notes, duree) {
   for (const [t, k, d] of notes) { const i0 = Math.round(t / PAS), l = Math.max(2, Math.min(30, Math.round(d / PAS))); for (let i = 0; i < l && i0 + i < n; i++) for (const [q, g] of [[0, 1], [7, .25]]) { const c = i0 * 12 + i * 12 + (k + q) % 12; H[c] = Math.max(H[c], g * Math.exp(-i * PAS / .8)); } }
   return [finir(H, n), n];
 }
+/* Tempo d'une piste qui ne l'annonce pas, cherché autour du tempo du morceau, et instant de son premier temps : la grille régulière qui tombe le mieux sur les attaques. */
+export function cadence(x, visee) {
+  const h = 80, n = Math.floor(x.length / h), e = new Float32Array(n), f = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let s = 0; for (let k = i * h + 1; k < (i + 1) * h; k++) { const d = x[k] - x[k - 1]; s += d * d; } e[i] = Math.log1p(s * 300); }
+  for (let i = 2; i < n; i++) f[i] = Math.max(0, e[i] - (e[i - 1] + e[i - 2]) / 2); let m = 0; for (let i = 0; i < n; i++) m += f[i] / n; for (let i = 0; i < n; i++) f[i] -= m;
+  /* Force de la fréquence du temps, avec ses deux premières harmoniques. */
+  const force = b => { let t = 0; const F = []; for (const q of [1, 2]) { const w = 2 * Math.PI * b * q / 6000; let r = 0, u = 0; for (let i = 0; i < n; i++) if (f[i] > 0) { r += f[i] * Math.cos(w * i); u += f[i] * Math.sin(w * i); } F.push([r, u]); t += Math.hypot(r, u); } return [t, F]; };
+  let bon = visee, v = 0; for (const [de, a, pas] of [[visee * .85, visee * 1.15, .1], [-.12, .12, .01]]) { const c = de < 0 ? bon : 0; for (let b = c + de; b <= c + a; b += pas) { const t = force(b)[0]; if (t > v) { v = t; bon = b; } } }
+  const P = 6000 / bon; let p0 = 0, s0 = -1e9; for (let p = 0; p < P; p += .5) { let s = 0; for (let t = p; t < n; t += P) s += f[Math.round(t)] || 0; if (s > s0) { s0 = s; p0 = p; } }
+  return { bpm: Math.round(bon * 100) / 100, phase: p0 / 100 };
+}
 /* x : son mono à FE ; notes : [[temps, hauteur, durée]] et mesures : [temps de début], en temps musicaux ; bpm : tempo annoncé de la piste.
+   visee : à défaut de tempo annoncé, le tempo autour duquel le chercher ; la piste est alors tenue pour régulière, jouée au clic.
    Rend { t : instant de chaque mesure en secondes, accord : ressemblance de 0 à 1 }. */
-export function caler(x, notes, mesures, fin, bpm) {
+export function caler(x, notes, mesures, fin, bpm, visee) {
+  const g = bpm ? null : cadence(x, visee); if (g) bpm = g.bpm; if (!notes.length) return { bpm };
   const s = 60 / bpm, [A, na, muet] = traitsAudio(x), [S, ns] = traitsNotes(notes.map(([t, k, d]) => [t * s, k, d * s]), fin * s);
   const cout = (i, j) => { let a = 0, b = 0; for (let c = 0; c < 12; c++) { a += S[i * B + c] * A[j * B + c]; b += S[i * B + 12 + c] * A[j * B + 12 + c]; } return 1 - a + .8 * (1 - b); };
+  /* Grille régulière : il reste à trouver sur quel temps commence la partition. */
+  if (g) {
+    /* Hauteurs moyennes par demi-mesure, chacune comparée à son niveau habituel : ce qui change d'un accord à l'autre compte, le reste s'efface. */
+    const q = 2 * s, bloc = (F, n, t0, k) => Float32Array.from({ length: k * 12 }, (_, z) => { const u = Math.floor(z / 12), i = Math.round((t0 + u * q) / PAS), j = Math.round((t0 + (u + 1) * q) / PAS); let m = 0; for (let y = Math.max(0, i); y < Math.min(n, j); y++) m += F[y * B + z % 12]; return m / (j - i); });
+    const relatif = (H, k) => { const plein = Array.from({ length: k }, (_, u) => H.subarray(u * 12, u * 12 + 12).some(e => e > .02)), w = plein.filter(Boolean).length || 1; for (let c = 0; c < 12; c++) { let m = 0; for (let u = 0; u < k; u++) if (plein[u]) m += H[u * 12 + c] / w; for (let u = 0; u < k; u++) H[u * 12 + c] = plein[u] ? H[u * 12 + c] - m : 0; } return H; };
+    const K = Math.floor(fin * s / q), N1 = relatif(bloc(S, ns, 0, K), K); let o = 0, v = -9;
+    for (let d = g.phase - s; d < 25; d += s) {
+      if (d < -.2) continue; const A1 = relatif(bloc(A, na, d, K), K); let r = 0;
+      for (let u = 0; u < K; u++) { let x1 = 0, x2 = 0, y = 0; for (let c = 0; c < 12; c++) { const a = N1[u * 12 + c], e = A1[u * 12 + c]; y += a * e; x1 += a * a; x2 += e * e; } r += x1 && x2 ? y / Math.sqrt(x1 * x2) : 0; }
+      if (r / K > v) { v = r / K; o = d; }
+    }
+    return { t: mesures.map(m => Math.round((o + m * s) * 1000) / 1000), accord: Math.max(0, v), bpm, entree: Math.max(0, muet.indexOf(0)) * PAS };
+  }
   /* La piste commence souvent par deux mesures de décompte : départ libre dans les 25 premières secondes. La bande suit la diagonale. */
   const L = Math.round(45 / PAS), D0 = -Math.round(20 / PAS), W = 2 * L, G = new Float32Array(ns * W).fill(1e9), P = new Uint8Array(ns * W), at = (i, j) => { const k = j - i - D0; return k >= 0 && k < W ? i * W + k : -1; };
   const attendu = 8 * s / PAS;

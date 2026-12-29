@@ -33,6 +33,11 @@ export const dossier = {
   recevoir(files) { this.liste = [...files].filter(f => !f.name.startsWith('.')).map(f => ({ ...analyser(f.name), f })); this.nom = files[0]?.webkitRelativePath?.split('/')[0] || 'ta sélection'; this.etat = this.liste.length ? 'ok' : 'aucun'; },
   /* Tablatures, PDF et fiches d'une leçon, reconnus par le code au début du nom ou rattachés à la main. */
   docs(code, noms = []) { return this.liste.filter(x => /^(pdf|gp\w?)$/.test(x.ext) && (code && x.code === code || noms.includes(x.nom))); },
+  /* Fichiers sans code qui portent le nom de l'artiste, et celui du morceau ou aucun autre mot : « 1U2.gp », « U2 - One (backing track).mp3 ». */
+  autour(artiste, titre) {
+    const mots = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), a = mots(artiste || ''), t = mots(titre || ''); if (!a.length) return [];
+    return this.liste.filter(f => { if (f.code) return false; const m = mots(f.nom.replace(/\.\w+$/, '')), i = m.findIndex((_, k) => a.every((w, z) => (z ? m[k + z] : m[k + z]?.replace(/^\d+(?=[a-z])/, '')) === w || m[k + z] === w)); if (i < 0) return false; const r = m.filter((_, k) => k < i || k >= i + a.length); return t.length && t.every(w => r.includes(w)) || !r.some(w => /^[a-z]{3,}$/.test(w)); });
+  },
   pistes() { return this.liste.filter(x => /^(mp3|m4a|wav)$/.test(x.ext)); },
   /* p = {f: nom attendu, bpm}. L'association faite à la main passe avant. */
   trouver(p, assoc = {}) { const n = normal(assoc[p.f] || p.f); return this.liste.find(x => normal(x.nom) === n) || null; },
