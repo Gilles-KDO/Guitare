@@ -40,3 +40,17 @@ test('courbe, temps et objectif d’un morceau', () => {
   assert.deepEqual(G.chemin(65, 92, '2027-02-02', '2027-01-05'), { reste: 27, sem: 4, parSem: 6.8 });
   assert.equal(G.chemin(95, 92, null, '2027-01-05').reste, 0);
 });
+test('séance composée : durée exacte, limites et choix', () => {
+  const b = (t, type, min, k) => ({ t, type, min, d: '', ...(k ? { k } : {}) }), Q = { ...P, phases: [{ ...P.phases[0], ordre: ['m', 'n'] }, { ...P.phases[1], ordre: ['c'] }], seances: {
+    m: { nom: 'M', blocs: [b('Éch', 'echauffement', 2), b('{one}', 'morceau', 8, 'one')] }, n: { nom: 'N', blocs: [{ ...b('Chanson', 'chanson', 8), fixe: 'c1' }, b('Bilan', 'bilan', 2)] },
+    c: { nom: 'C', blocs: [b('Éch', 'echauffement', 3), b('{one}', 'morceau', 10, 'one'), b('{lecon}', 'lecon', 15, 'lecon'), b('Pause', 'pause', 2), b('Jam', 'jam', 10, 'lecon'), b('Bilan', 'bilan', 3)] } } };
+  const E = G.etatNeuf(), j = '2027-01-19', som = l => l.reduce((a, x) => a + x.min, 0), types = r => r.blocs.map(x => x.type).join();
+  assert.deepEqual(G.durees(Q, E, [], '2027-01-05', 'm'), [10, 20]); assert.deepEqual(G.durees(Q, E, [], j, 'c'), [10, 20, 30, 45]);
+  for (const m of [10, 20, 30, 45]) assert.equal(som(G.composer(Q, E, [], j, 'c', m).blocs), m);
+  assert.equal(types(G.composer(Q, E, [], j, 'c', 10)), 'echauffement,morceau,bilan'); assert.equal(types(G.composer(Q, E, [], j, 'c', 45)), 'echauffement,morceau,lecon,pause,jam,bilan');
+  const deux = G.composer(Q, E, [], '2027-01-05', 'm', 20); assert.equal(deux.tient, 2); assert.equal(types(deux), 'echauffement,morceau,chanson,bilan'); assert.equal(som(deux.blocs), 20);
+  const J = [{ ts: 5, jour: '2027-01-18', type: 'c', min: 10, temps: { a2: 8 }, reprendre: '' }]; assert.equal(types(G.composer(Q, E, J, j, 'c', 10)), 'echauffement,lecon,bilan');
+  J[0].reprendre = 'mesure 3'; assert.equal(types(G.composer(Q, E, J, j, 'c', 20)), 'echauffement,lecon,reprendre,bilan');
+  E.boucles = [{ id: 'z', nom: 'Z', x: 'b1' }]; E.extras = ['z']; assert.equal(G.composer(Q, E, [], j, 'c', 10).blocs[1].boucle, 'z');
+  assert.equal(G.prochaineFinie(Q, E, [{ jour: '2027-01-05', type: 'm', min: 20, tient: 2 }], '2027-01-05'), true);
+});

@@ -50,13 +50,15 @@ export function phase(P, E, j, w = semaine(P, j)) { let r = Math.max(0, w - E.de
 /* ---- Séance du jour ---- */
 const principales = (P, J) => J.filter(x => !P.seances[x.type]?.aCote);
 export const deLaSemaine = (P, J, j) => principales(P, J).filter(x => lundi(x.jour) === lundi(j));
+/* Une séance composée peut réunir plusieurs séances de la journée (« tient »). */
+export const combien = l => l.reduce((a, x) => a + (x.tient || 1), 0);
 export const jours = l => new Set(l.map(x => x.jour)).size;
 export function prochaine(P, E, J, j) {
   const p = phase(P, E, j), v = deLaSemaine(P, J, j).filter(x => p.ordre.includes(x.type));
-  return p.ordre[(p.parJour > 1 ? v.filter(x => x.jour === j).length : v.length) % p.ordre.length];
+  return p.ordre[combien(p.parJour > 1 ? v.filter(x => x.jour === j) : v) % p.ordre.length];
 }
 /* Vrai quand la journée est complète : évite d'ouvrir le bilan entre deux blocs du même jour. */
-export const prochaineFinie = (P, E, J, j) => deLaSemaine(P, J, j).filter(x => x.jour === j).length >= phase(P, E, j).parJour;
+export const prochaineFinie = (P, E, J, j) => combien(deLaSemaine(P, J, j).filter(x => x.jour === j)) >= phase(P, E, j).parJour;
 export const recents = J => [...J].sort((a, b) => b.ts - a.ts);
 export const aReprendre = J => recents(J).find(x => x.min > 0 && x.reprendre != null)?.reprendre || '';
 export function barres(P, E, J, j, type) {
@@ -90,6 +92,36 @@ export function preparer(P, E, J, j, type) {
   if (E.extras.length) { const f = bl.findIndex(x => x.type === 'bilan'); bl.splice(f < 0 ? bl.length : f, 0, ...E.extras.map(id => E.boucles.find(x => x.id === id)).filter(Boolean).map(x => ({ t: 'Boucle : ' + x.nom, type: 'boucle', boucle: x.id, min: 5, d: 'Le passage en boucle, lentement d’abord.' }))); }
   return bl;
 }
+/* ---- Séance composée : « j'ai 20 minutes » ---- */
+const HORS = ['echauffement', 'pause', 'bilan'], total = l => l.reduce((a, x) => a + x.min, 0);
+/* Séances du jour où puiser : la prochaine, puis les autres quand la journée en compte plusieurs. */
+function sources(P, E, J, j, type) { const p = phase(P, E, j); return p.parJour > 1 ? [type, ...p.ordre.filter(x => x !== type && !J.some(y => y.jour === j && y.type === x))] : [type]; }
+/* Durées proposées : jamais plus que ce que le programme prévoit pour une journée à cette étape. */
+export function durees(P, E, J, j, type) {
+  const p = phase(P, E, j), m = l => total(P.seances[l].blocs), max = p.parJour > 1 ? sources(P, E, J, j, type).reduce((a, x) => a + m(x), 0) : Math.max(...p.ordre.map(m));
+  return [10, 20, 30, 45].filter(x => x <= max + 3);
+}
+/* Passages demandés d'abord, puis ce qui n'a pas été joué depuis le plus longtemps. L'ordre et les limites de la séance prévue sont gardés. */
+export function composer(P, E, J, j, type, duree) {
+  const src = sources(P, E, J, j, type), prises = duree > total(preparer(P, { ...E, extras: [] }, J, j, type)) + 2 ? src : [type], tout = prises.flatMap((s, i) => preparer(P, i ? { ...E, extras: [] } : E, J, j, s));
+  const chauffe = src.flatMap(s => P.seances[s].blocs).find(x => x.type === 'echauffement'), pause = tout.find(x => x.type === 'pause'), rep = aReprendre(J);
+  const vu = x => Math.max(0, ...J.filter(e => (x.chansons || [boucleDe(E, x)?.x || x.item]).some(k => e.temps?.[k])).map(e => e.ts || 0));
+  let l = tout.filter(x => !HORS.includes(x.type) && (!x.serie || duree >= 30)); const places = duree < 15 ? 1 : duree < 25 ? 2 : duree < 40 ? 3 : 4;
+  if (rep && places > 1 && !l.some(x => x.type === 'reprendre')) l.push({ t: 'Passage à reprendre', type: 'reprendre', min: 5, d: 'À reprendre : ' + rep });
+  const demandes = l.filter(x => x.type === 'boucle' || x.type === 'reprendre' && rep).slice(0, places > 1 ? places - 1 : 1), autres = l.filter(x => x.type !== 'boucle' && !demandes.includes(x)).map((x, i) => [x, vu(x), i]).sort((a, b) => !!a[0].serie - !!b[0].serie || a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
+  const garde = new Set([...demandes, ...autres].slice(0, places)); l = l.filter(x => garde.has(x));
+  const ech = chauffe && clone(chauffe), e = ech ? Math.min(ech.min, duree < 15 ? 2 : 3) : 0, b = duree < 15 ? 1 : 2, r = pause && duree >= 30 && l.length > 1 ? pause.min : 0, libre = duree - e - b - r, fixe = total(l.filter(x => x.serie)), poids = total(l) - fixe;
+  const bas = x => x.type === 'chanson' ? 5 : 4, mins = l.map(x => x.serie ? x.min : Math.max(bas(x), Math.floor((libre - fixe) * x.min / poids))); for (let d = libre - mins.reduce((a, x) => a + x, 0), i = 0; d; i = (i + 1) % l.length) { if (l[i].serie) continue; if (d < 0 && mins[i] <= bas(l[i])) { if (mins.every((x, k) => x <= bas(l[k]) || l[k].serie)) break; continue; } const n = Math.abs(d) < 1 ? d : Math.sign(d); mins[i] += n; d -= n; }
+  l.forEach((x, i) => {
+    if (x.type === 'chanson' && x.pas?.length > 1 && mins[i] < 12) { delete x.pas; x.t = 'Une chanson du répertoire'; x.d = 'Choisis-la et joue-la en entier.'; }
+    x.pas?.forEach(q => q[0] *= mins[i] / x.min); x.min = mins[i];
+    if (x.chansons?.length > 1 && !x.pas) { const v = k => E.chansons[k]?.statut === 'revoir' ? 0 : 1; x.chansons.sort((a, c) => v(a) - v(c)); }
+  });
+  if (ech) { ech.pas?.forEach(q => q[0] *= e / ech.min); ech.min = e; }
+  if (r) { const i = l.findIndex(x => tout.indexOf(x) > tout.indexOf(pause)); l.splice(i < 1 ? l.length - 1 : i, 0, clone(pause)); }
+  return { blocs: [ech, ...l, { t: 'Bilan', type: 'bilan', min: b, d: '' }].filter(Boolean), tient: prises.length };
+}
+const boucleDe = (E, x) => x.boucle && E.boucles.find(y => y.id === x.boucle);
 /* Consignes particulières des tout premiers jours : premiersJours = [[nombre de jours joués avant, consigne]]. */
 function premiers(P, J, j, x) {
   if (ecart(P.debut, j) >= 7) return;
