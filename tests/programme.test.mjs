@@ -1,0 +1,22 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import * as G from '../js/programme.js'; import { analyser, normal } from '../js/fichiers.js';
+const P = { format: 1, genre: 'programme', debut: '2027-01-04', suivi: true, chansons: [{ id: 'c1', nom: 'Un' }, { id: 'c2', nom: 'Deux' }],
+  parcours: [{ id: 'one', nom: 'A', depart: 0, items: [{ id: 'a1', nom: 'x', sem: 2 }, { id: 'a2', nom: 'y', sem: 2 }] }, { id: 'lecon', nom: 'B', depart: 2, items: [{ id: 'b1', nom: 'z', sem: 2, pistes: [{ bpm: 60, f: 'X' }] }] }],
+  phases: [{ sem: 2, barre: 0, jours: 4, ordre: ['p', 'q'], parJour: 2 }, { sem: 2, barre: 5, jours: 5, ordre: ['p', 'p', 'q'], parJour: 1 }], seances: { p: { nom: 'P', blocs: [{ t: '{one}', k: 'one', min: 5, d: '' }, { t: 'Bilan', type: 'bilan', min: 2 }] }, q: { nom: 'Q', blocs: [{ t: '{lecon}', k: 'lecon', min: 5, d: '' }] } } };
+test('étape non cochée : elle se prolonge, puis « acquis » lance la suite lundi', () => {
+  const E = G.etatNeuf(); assert.ok(G.normaliser(P, E, '2027-01-20')); assert.equal(G.actif(P, E, 'one', '2027-01-20').id, 'a1'); assert.equal(G.decalage(P, E, 'one'), 1);
+  G.acquis(P, E, 'one', '2027-01-20'); assert.equal(G.actif(P, E, 'one', '2027-01-20').id, 'a1'); assert.equal(G.actif(P, E, 'one', '2027-01-25').id, 'a2');
+  assert.equal(G.acquis(P, E, 'one', '2027-01-20'), null); G.avancer(P, E, 'one', '2027-01-20'); assert.equal(G.actif(P, E, 'one', '2027-01-20').id, 'a2');
+});
+test('semaine sans guitare : tout glisse d’une semaine', () => {
+  const E = G.etatNeuf(); G.semaineSans(P, E, '2027-01-12'); assert.equal(G.etapes(P, E, 'one')[1].s, 3); assert.equal(G.etapes(P, E, 'lecon')[0].s, 3); assert.equal(G.phase(P, E, '2027-01-19').n, 0); assert.equal(G.phase(P, E, '2027-01-26').n, 1); assert.equal(G.decalage(P, E, 'one'), 0);
+});
+test('ordre des séances et barrés', () => {
+  const E = G.etatNeuf(), J = [{ ts: 1, jour: '2027-01-05', type: 'p', min: 9 }]; assert.equal(G.prochaine(P, E, J, '2027-01-05'), 'q'); assert.equal(G.prochaine(P, E, J, '2027-01-06'), 'p');
+  assert.equal(G.barres(P, E, [], '2027-01-05', 'p').ok, false); assert.equal(G.barres(P, E, [], '2027-01-19', 'p').ok, true); assert.equal(G.barres(P, E, [{ jour: '2027-01-18', barre: 1 }], '2027-01-19', 'p').ok, false);
+});
+test('avant le départ', () => { const E = G.etatNeuf(); assert.equal(G.semaine(P, '2026-12-29'), 0); assert.equal(G.preparer(P, E, [], '2026-12-29', 'p')[0].t, 'x'); });
+test('noms de fichiers', () => {
+  assert.deepEqual([analyser('PEL_C109 - Take the long way home - 72bpm.mp3').code, analyser('PEL_C109 - Take the long way home - 72bpm.mp3').bpm], ['PEL_C109', 72]);
+  assert.equal(analyser('SD111 - Knocking on Heavens Door - Guns N Roses - 53 bpm.mp3').bpm, 53); assert.equal(analyser('PEL_C110 - Triades - Hotel California - 64bpm (1).mp3').bpm, 64); assert.equal(normal('A - 64bpm (1).mp3'), 'a - 64bpm.mp3'); assert.equal(analyser('x.mp3').code, undefined);
+});

@@ -1,0 +1,128 @@
+/* Logique du programme, sans écran : dates, parcours souples, séance du jour, bilan de la semaine.
+   P = programme (fichier de l'utilisateur), E = état, J = journal, j = date du jour « 2027-01-04 ». */
+import { clone } from './base.js';
+export const jour = (t = Date.now()) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+export const versDate = s => { const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d); };
+export const plus = (s, n) => { const d = versDate(s); d.setDate(d.getDate() + n); return jour(d); };
+export const ecart = (a, b) => Math.round((versDate(b) - versDate(a)) / 864e5);
+export const lundi = s => plus(s, -((versDate(s).getDay() + 6) % 7));
+export const joli = s => versDate(s).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/ 1 /, ' 1er ');
+export const court = s => versDate(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }).replace(/^1 /, '1er ');
+
+export const semaineBrute = (P, j) => Math.floor(ecart(lundi(P.debut), j) / 7);
+export const semaine = (P, j) => Math.max(0, semaineBrute(P, j));
+export const debutSemaine = (P, w) => plus(lundi(P.debut), 7 * w);
+
+/* ---- Parcours : chaque élément a une durée en semaines, modifiable, et une marque « acquis ». ---- */
+export function etapes(P, E, id) {
+  const t = P.parcours.find(x => x.id === id); if (!t) return [];
+  let s = E.dep[id] ?? t.depart;
+  return t.items.map(x => { const o = E.items[x.id] || {}, sem = o.sem ?? x.sem, r = { ...x, s, e: s + sem, sem, fait: !!o.fait }; s += sem; return r; });
+}
+const mettre = (E, id, o) => E.items[id] = { ...E.items[id], ...o };
+/* Rien n'est jamais considéré comme acquis tout seul : une étape non cochée se prolonge. */
+export function normaliser(P, E, j) {
+  const w = semaine(P, j); let change = false;
+  for (const t of P.parcours) { const c = etapes(P, E, t.id).find(x => !x.fait); if (c && c.e <= w) { mettre(E, c.id, { sem: w + 1 - c.s }); change = true; } }
+  return change;
+}
+export const aFaire = (P, E, id) => etapes(P, E, id).find(x => !x.fait) || null;
+/* L'étape jouée cette semaine, même cochée acquise en cours de semaine. */
+export function actif(P, E, id, j) { const w = semaine(P, j), l = etapes(P, E, id); return l.find(x => x.s <= w && w < x.e) || l.find(x => !x.fait) || l.at(-1) || null; }
+export const fin = (P, E, id) => etapes(P, E, id).at(-1)?.e ?? 0;
+export function acquis(P, E, id, j) { const c = aFaire(P, E, id), w = semaine(P, j); if (!c || c.s > w) return null; mettre(E, c.id, { sem: w + 1 - c.s, fait: true }); return c; }
+export function avancer(P, E, id, j) {
+  const l = etapes(P, E, id), n = l.findIndex(x => !x.fait), d = l[n]?.s - semaine(P, j); if (!(d > 0)) return null;
+  if (n) mettre(E, l[n - 1].id, { sem: Math.max(0, l[n - 1].sem - d) }); else E.dep[id] = l[0].s - d;
+  return l[n];
+}
+export function encore(P, E, id) { const c = aFaire(P, E, id); if (!c) return null; mettre(E, c.id, { sem: c.sem + 1 }); return c; }
+export function semaineSans(P, E, j) {
+  const w = semaine(P, j);
+  for (const t of P.parcours) { const l = etapes(P, E, t.id), n = l.findIndex(x => !x.fait); if (n < 0) continue; if (l[n].s <= w) encore(P, E, t.id); else if (n) mettre(E, l[n - 1].id, { sem: l[n - 1].sem + 1 }); else E.dep[t.id] = l[0].s + 1; }
+  E.decal++;
+}
+/* Écart en semaines avec le programme d'origine, hors semaines sans guitare. Positif = plus long que prévu. */
+export function decalage(P, E, id) { const t = P.parcours.find(x => x.id === id); return fin(P, E, id) - (t.depart + t.items.reduce((a, x) => a + x.sem, 0)) - E.decal; }
+
+export function phase(P, E, j, w = semaine(P, j)) { let r = Math.max(0, w - E.decal); for (const [n, p] of P.phases.entries()) { if (r < p.sem || n === P.phases.length - 1) return { ...p, n, rang: r }; r -= p.sem; } }
+
+/* ---- Séance du jour ---- */
+const principales = (P, J) => J.filter(x => !P.seances[x.type]?.aCote);
+export const deLaSemaine = (P, J, j) => principales(P, J).filter(x => lundi(x.jour) === lundi(j));
+export const jours = l => new Set(l.map(x => x.jour)).size;
+export function prochaine(P, E, J, j) {
+  const p = phase(P, E, j), v = deLaSemaine(P, J, j).filter(x => p.ordre.includes(x.type));
+  return p.ordre[(p.parJour > 1 ? v.filter(x => x.jour === j).length : v.length) % p.ordre.length];
+}
+/* Vrai quand la journée est complète : évite d'ouvrir le bilan entre deux blocs du même jour. */
+export const prochaineFinie = (P, E, J, j) => deLaSemaine(P, J, j).filter(x => x.jour === j).length >= phase(P, E, j).parJour;
+export const recents = J => [...J].sort((a, b) => b.ts - a.ts);
+export const aReprendre = J => recents(J).find(x => x.min > 0 && x.reprendre != null)?.reprendre || '';
+export function barres(P, E, J, j, type) {
+  if (!P.suivi || E.sansQuestions) return { ok: true, txt: '' };
+  const p = phase(P, E, j), gene = J.some(x => x.confort === 2 && ecart(x.jour, j) >= 0 && ecart(x.jour, j) <= 7), max = gene ? Math.min(p.barre, P.phases[Math.max(0, p.n - 1)].barre) : p.barre, non = txt => ({ ok: false, txt });
+  if (!max) return non('Aucun barré à cette étape.');
+  if (!(p.barreDans || p.ordre).includes(type)) return non('Aucun barré dans cette séance.');
+  if (J.some(x => x.jour === j && x.confort === 2)) return non('Aucun barré aujourd’hui : tu as noté une gêne nette.');
+  if (J.some(x => x.jour === j && x.barre)) return non('Tu as déjà fait des barrés aujourd’hui, plus aucun d’ici demain.');
+  if (J.some(x => ecart(x.jour, j) === 1 && x.barre)) return non('Aucun barré aujourd’hui : tu en as fait hier.');
+  return { ok: true, txt: 'Barrés : ' + max + ' minutes au plus sur toute la séance, avec des pauses.' };
+}
+export function preparer(P, E, J, j, type) {
+  const n = principales(P, J).length, c = P.chansons, ph = phase(P, E, j), b = barres(P, E, J, j, type), cours = {};
+  for (const t of P.parcours) cours[t.id] = actif(P, E, t.id, j);
+  const ch = c.length ? [c[n % c.length], c[(n + 1) % c.length]] : [];
+  const mots = { ...Object.fromEntries(Object.entries(cours).map(([k, x]) => [k, x?.nom || ''])), chanson: ch[0]?.nom || 'au choix', chanson2: ch[1]?.nom || 'au choix' };
+  const met = t => String(t ?? '').replace(/\{(\w+)\}/g, (a, k) => mots[k] ?? a);
+  const bl = clone(P.seances[type].blocs).map(x => {
+    x.t = met(x.t); x.d = met(x.d); x.pas?.forEach(q => { q[1] = met(q[1]); q[2] = met(q[2]); });
+    if (x.k) { x.item = cours[x.k]?.id; const m = ph.notes?.[x.item]; if (m && x.type !== 'jam') x.d += ' ' + m; if (x.k === 'one' && ph.debut && P.premiersJours) premiers(P, J, j, x); }
+    if (x.type === 'chanson') x.chansons = (x.fixe ? [x.fixe] : x.pas?.length > 1 ? ch.map(y => y.id) : c.map(y => y.id));
+    if (x.type === 'reprendre' && aReprendre(J)) x.d = 'À reprendre : ' + aReprendre(J) + '. ' + x.d;
+    return x;
+  });
+  const a = ph.ajout;
+  if (a && a.seance === type && (!a.siBarre || b.ok)) {
+    const l = bl.find(x => x.k === a.pris && x.type === 'lecon'), r = l ? Math.min(a.max, a.n + (ph.rang * (a.parSemaine || 0)), Math.floor(l.min) - 3) : 0;
+    if (r > 0) { const v = l.min; l.min -= r; l.pas?.forEach(q => q[0] = q[0] * l.min / v); bl.splice(1, 0, { ...clone(a.bloc), min: r, serie: { ...a.bloc.serie, n: r } }); }
+  }
+  if (E.extras.length) { const f = bl.findIndex(x => x.type === 'bilan'); bl.splice(f < 0 ? bl.length : f, 0, ...E.extras.map(id => E.boucles.find(x => x.id === id)).filter(Boolean).map(x => ({ t: 'Boucle : ' + x.nom, type: 'boucle', boucle: x.id, min: 5, d: 'Le passage en boucle, lentement d’abord.' }))); }
+  return bl;
+}
+/* Consignes particulières des tout premiers jours : premiersJours = [[nombre de jours joués avant, consigne]]. */
+function premiers(P, J, j, x) {
+  if (ecart(P.debut, j) >= 7) return;
+  const n = new Set(J.filter(q => q.jour >= P.debut && q.jour < j).map(q => q.jour)).size, c = P.premiersJours.filter(q => n >= q[0]).at(-1);
+  if (c) { delete x.pas; x.d = c[1]; }
+}
+/* ---- Bilan d'une semaine ---- */
+export function bilan(P, E, J, j) {
+  const l = deLaSemaine(P, J, j), av = deLaSemaine(P, J, plus(j, -7)), som = x => x.reduce((a, e) => a + (e.min || 0), 0), d0 = lundi(j);
+  const avant = recents(principales(P, J).filter(x => x.jour < d0)), dern = recents(l), t = {};
+  for (const e of [...l].sort((a, b) => a.ts - b.ts)) for (const [k, v] of Object.entries(e.tempos || {})) (t[k] ??= { de: avant.find(x => x.tempos?.[k])?.tempos[k] ?? v }).a = v;
+  const res = {}; l.forEach(e => e.resiste?.forEach(r => res[r] = (res[r] || 0) + 1));
+  const w = Math.max(0, Math.floor(ecart(lundi(P.debut), d0) / 7));
+  return { lundi: d0, seances: l.length, jours: jours(l), prevus: d0 < lundi(P.debut) ? 0 : phase(P, E, j, w).jours, min: som(l), minAvant: som(av), parJour: [0, 1, 2, 3, 4, 5, 6].map(n => som(l.filter(e => e.jour === plus(d0, n)))), tempos: t, reprendre: [...new Set(dern.map(e => e.reprendre).filter(Boolean))], resiste: Object.entries(res).sort((a, b) => b[1] - a[1]), gene: Math.max(-1, ...l.map(e => e.confort ?? -1)) };
+}
+/* Vrai après quatre semaines de réponses sans aucune gêne. */
+export function calme(P, J, j) { const l = J.filter(x => x.confort != null && x.jour >= P.debut), r = l.filter(x => ecart(x.jour, j) < 28); return r.length >= 8 && r.every(x => !x.confort) && l.some(x => ecart(x.jour, j) >= 27); }
+
+/* ---- Fichiers attendus pour les séances à venir (14 jours) ---- */
+export function aVenir(P, E, j) {
+  const w = semaine(P, j), l = [];
+  for (const t of P.parcours) for (const x of etapes(P, E, t.id)) if (x.pistes?.length && !x.fait && x.s <= w + 2 && x.e > w) l.push({ ...x, quand: x.s <= w ? null : debutSemaine(P, x.s) });
+  for (const x of P.chansons) if (x.pistes?.length) l.push({ ...x, quand: null });
+  return l;
+}
+export function verifier(P) {
+  const non = m => { throw new Error(m); };
+  if (!P || P.format !== 1 || P.genre !== 'programme') non('Ce fichier n’est pas un programme.');
+  if (!/^\d{4}-\d\d-\d\d$/.test(P.debut)) non('La date de départ est absente.');
+  for (const k of ['parcours', 'phases', 'chansons']) if (!Array.isArray(P[k])) non('Il manque la partie « ' + k + ' ».');
+  if (!P.phases.length) non('Il manque les phases.');
+  for (const p of P.phases) for (const s of [...p.ordre, ...(p.aCote ? [p.aCote] : [])]) if (!P.seances?.[s]?.blocs?.length) non('La séance « ' + s + ' » est absente.');
+  for (const t of P.parcours) if (!t.items?.length || t.items.some(x => !x.id || !(x.sem > 0))) non('Le parcours « ' + t.nom + ' » est incomplet.');
+  return P;
+}
+export const etatNeuf = () => ({ items: {}, dep: {}, decal: 0, tempos: {}, notes: {}, parties: {}, assoc: {}, chansons: {}, boucles: [], extras: [], bilansVus: {}, sansQuestions: false, auto: false });
