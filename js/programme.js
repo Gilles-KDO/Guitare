@@ -125,4 +125,17 @@ export function verifier(P) {
   for (const t of P.parcours) if (!t.items?.length || t.items.some(x => !x.id || !(x.sem > 0))) non('Le parcours « ' + t.nom + ' » est incomplet.');
   return P;
 }
+/* Échauffements d'origine de plus de 3 minutes : ramenés à trois étapes d'une minute. Un échauffement modifié à la main n'est pas touché. */
+export function alleger(P) {
+  if (P.maj >= 1) return false;
+  const l = Object.values(P.seances).flatMap(s => s.blocs).filter(b => b.type === 'echauffement'), trouve = (p, r) => p?.find(q => r.test(q[1])), chroma = l.map(b => trouve(b.pas, /^Chromatique/)).find(Boolean);
+  for (const b of l) {
+    const p = b.pas; if (!(b.min > 3) || !(p?.length > 3) || p.some(q => Math.abs(q[0] - b.min / p.length) > .01)) continue;
+    const n = [trouve(p, /^Sans guitare/), trouve(p, /^Pression/), trouve(p, /^(Chromatique|Marteaux|Arpège)/) || chroma]; if (!n.every(Boolean)) continue;
+    b.pas = n.map(q => [1, q[1], q[2]]); b.min = 3;
+  }
+  P.maj = 1; return true;
+}
+/* Passages ajustés ou créés pendant un essai, à proposer en sortant. */
+export const passagesChanges = (essai, vrai) => essai.boucles.filter(b => { const v = vrai.boucles.find(y => y.id === b.id); return !v || v.a !== b.a || v.b !== b.b || v.nom !== b.nom; });
 export const etatNeuf = () => ({ items: {}, dep: {}, decal: 0, tempos: {}, notes: {}, parties: {}, assoc: {}, chansons: {}, boucles: [], extras: [], bilansVus: {}, sansQuestions: false, auto: false });

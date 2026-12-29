@@ -11,6 +11,8 @@ Tout reste sur l'appareil. Le programme, les photos et les liens viennent d'un f
 - `js/son.js` : métronome et signaux ; `js/lecteurs.js` : MP3 et YouTube ; `js/fichiers.js` : dossier de pistes
 - `js/base.js` : stockage et dessin de l'écran
 
+Le mode essai travaille dans un espace de stockage séparé (`guitare.essai.*`) : il ne modifie jamais le vrai suivi.
+
 Essai local : `python3 -m http.server` puis http://localhost:8000. Tests : `npm test`.
 
 Police Barlow, licence SIL OFL (`polices/LICENCE.txt`).

@@ -10,8 +10,11 @@ export const pos = s => { const d = Math.round(Math.max(0, s) * 10); return Math
 export const lirePos = t => { const m = String(t).trim().replace(',', '.').match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/); return m ? (+m[1] || 0) * 60 + +m[2] : null; };
 export const pluriel = (n, m) => n + ' ' + m + (n > 1 ? 's' : '');
 
-export const lire = (k, d) => { try { return JSON.parse(localStorage.getItem('guitare.' + k)) ?? d; } catch { return d; } };
-export const ecrire = (k, v) => { try { v == null ? localStorage.removeItem('guitare.' + k) : localStorage.setItem('guitare.' + k, JSON.stringify(v)); return true; } catch { return false; } };
+/* Deux espaces séparés : le vrai suivi (« ») et le mode essai (« essai. »). Rien ne passe de l'un à l'autre tout seul. */
+let espace = '';
+export const choisirEspace = essai => { espace = essai ? 'essai.' : ''; };
+export const lire = (k, d, e = espace) => { try { return JSON.parse(localStorage.getItem('guitare.' + e + k)) ?? d; } catch { return d; } };
+export const ecrire = (k, v, e = espace) => { try { v == null ? localStorage.removeItem('guitare.' + e + k) : localStorage.setItem('guitare.' + e + k, JSON.stringify(v)); return true; } catch { return false; } };
 
 /* IndexedDB : photos et accès au dossier, trop gros ou trop particuliers pour localStorage. */
 let base;

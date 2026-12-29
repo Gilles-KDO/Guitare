@@ -20,3 +20,11 @@ test('noms de fichiers', () => {
   assert.deepEqual([analyser('PEL_C109 - Take the long way home - 72bpm.mp3').code, analyser('PEL_C109 - Take the long way home - 72bpm.mp3').bpm], ['PEL_C109', 72]);
   assert.equal(analyser('SD111 - Knocking on Heavens Door - Guns N Roses - 53 bpm.mp3').bpm, 53); assert.equal(analyser('PEL_C110 - Triades - Hotel California - 64bpm (1).mp3').bpm, 64); assert.equal(normal('A - 64bpm (1).mp3'), 'a - 64bpm.mp3'); assert.equal(analyser('x.mp3').code, undefined);
 });
+test('échauffement ramené à 3 minutes, sauf s’il a été modifié', () => {
+  const e = (min, l, d) => ({ type: 'echauffement', min, pas: l.map(t => [d || min / l.length, t, 'c']) }), Q = { seances: { a: { blocs: [e(5, ['Sans guitare', 'Main droite', 'Pression minimale', 'Marteaux et tirés', 'Accords ouverts'])] }, b: { blocs: [e(4, ['Sans guitare', 'Main droite', 'Pression minimale', 'Chromatique'])] }, c: { blocs: [e(5, ['Sans guitare', 'Main droite', 'Pression minimale', 'Étouffées', 'Accords'])] }, d: { blocs: [e(2, ['Sans guitare', 'Pression'])] }, f: { blocs: [e(6, ['Mon exercice', 'x', 'y', 'z'])] } } };
+  assert.ok(G.alleger(Q)); const r = k => Q.seances[k].blocs[0]; assert.deepEqual(['a', 'b', 'c', 'd', 'f'].map(k => r(k).min), [3, 3, 3, 2, 6]); assert.equal(r('a').pas[2][1], 'Marteaux et tirés'); assert.equal(r('c').pas[2][1], 'Chromatique'); assert.equal(G.alleger(Q), false);
+});
+test('passages changés pendant un essai', () => {
+  const v = { boucles: [{ id: 1, a: 0, b: 5, nom: 'x' }, { id: 2, a: 0, b: 5, nom: 'y' }] }, e = { boucles: [{ id: 1, a: 0, b: 6, nom: 'x' }, { id: 2, a: 0, b: 5, nom: 'y', vit: .5 }, { id: 3, a: 0, b: 1, nom: 'z' }] };
+  assert.deepEqual(G.passagesChanges(e, v).map(b => b.id), [1, 3]);
+});
