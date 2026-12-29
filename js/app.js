@@ -293,7 +293,7 @@ function apres() {
   if (audio.cle === b.f) { reglerPiste(b); return; }
   if (charge === b.f) return;
   charge = b.f; stopCompte();
-  dossier.fichier(dossier.trouver(b, E.assoc)).then(f => { if (charge === b.f) return audio.charger(b.f, f); }).then(() => { if (besoin.mp3 === b) { reglerPiste(b); audio.aller(b.a); rendre(); } }).catch(() => { charge = ''; avis('Cette piste ne s’ouvre pas. Le fichier est peut-être abîmé ou déplacé.'); });
+  dossier.fichier(dossier.trouver(b, E.assoc)).then(f => { if (charge === b.f) return audio.charger(b.f, f); }).then(() => { if (besoin.mp3 === b) { reglerPiste(b); audio.aller(b.a); rendre(); } }).catch(() => { if (charge !== b.f) return; charge = ''; avis('Cette piste ne s’ouvre pas. Le fichier est peut-être abîmé ou déplacé.'); });
 }
 function reglerPiste(b) { audio.a = b.a; audio.b = b.b; audio.boucle = b.boucle !== false; audio.vitesse(b.vit); }
 const stopCompte = () => { compte?.annuler(); compte = null; };
