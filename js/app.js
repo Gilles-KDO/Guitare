@@ -11,7 +11,7 @@ const REG = { metro: { temps: 4, sub: 1, accents: [2, 1, 1, 1], vol: .8, decompt
 let P = lire('programme', null), E = { ...G.etatNeuf(), ...lire('etat', {}) }, J = lire('journal', []), R = lire('seance', null), S = { ...REG, ...lire('reglages', {}) }, photos = {};
 let vue = 'seance', choix = null, confirme = null, hist = [], msg = '', bSem = null, bouclier = null, ajuste = false, supprime = null, erreur = '', fen = null, besoin = {}, compte = null, voir = null;
 const ouverts = new Set(), temp = {};
-let plein = false;
+let plein = false, onglet = false;
 function garder() { const ok = [ecrire('etat', E), ecrire('journal', J), ecrire('seance', R), ecrire('reglages', S)].every(Boolean); if (!ok && !plein) avis('Le navigateur refuse d’enregistrer. Télécharge une sauvegarde dans Réglages.'); plein = !ok; }
 const auj = () => G.jour();
 let tAvis; function avis(t) { $('#avis').textContent = t; clearTimeout(tAvis); tAvis = setTimeout(() => $('#avis').textContent = '', 6000); }
@@ -30,7 +30,10 @@ const photo = k => S.photos && photos[k];
 const PLACE = { programme: '50% 42%', repertoire: '50% 50%', boucles: '50% 44%', bilan: '50% 46%' };
 const bandeau = (t, k) => photo(k) ? `<header class="ban"><h1>${t}</h1><img src="${photo(k)}" alt="" style="object-position:${PLACE[k]}"></header>` : `<h1 style="margin-top:28px">${t}</h1>`;
 const CHOIX = () => `<div class="row"><span class="s">Entre les blocs :</span>${press('auto', [[0, 'M’attendre'], [1, 'Enchaîner']], E.auto ? 1 : 0)}</div>`;
-const lecon = (x, t = 'Ouvrir la leçon à droite', c = 'go') => lien(x?.url) ? `<button data-a="ouvrir" data-x="${esc(x.url)}" class="${c}" style="width:100%;font-size:18px;padding:0 16px">${fen === x.url ? 'Rouvrir la leçon à droite' : t}</button>${fen === x.url ? btn('fermer', 'Fermer la leçon', { style: 'width:100%;margin-top:8px' }) : ''}` : '';
+/* En plein écran, Chrome ne peut ouvrir que des onglets : on propose alors sa vue fractionnée. */
+const pleinEcran = matchMedia('(display-mode: fullscreen)');
+const SEULONGLET = u => `<a class="b go" href="${esc(lien(u))}" target="_blank" rel="noopener" style="width:100%;font-size:18px;padding:0 16px">Ouvrir la leçon ↗</a><p class="s"><b>Chrome est en plein écran : la leçon s’ouvrira dans un onglet.</b> Quitte le plein écran (Ctrl + Cmd + F sur Mac) et elle se placera toute seule à droite.</p><p class="s">Pour rester en plein écran, fais un clic droit sur ce bouton et choisis l’ouverture en vue fractionnée.</p>`;
+const lecon = (x, t = 'Ouvrir la leçon à droite', c = 'go') => lien(x?.url) ? innerWidth > 640 && (pleinEcran.matches || onglet) ? SEULONGLET(x.url) : `<button data-a="ouvrir" data-x="${esc(x.url)}" class="${c}" style="width:100%;font-size:18px;padding:0 16px">${fen === x.url ? 'Rouvrir la leçon à droite' : t}</button>${fen === x.url ? btn('fermer', 'Fermer la leçon', { style: 'width:100%;margin-top:8px' }) : ''}` : '';
 const noteBloc = k => `<label class="f"><span>Où j’en suis</span><textarea id="n-${esc(k)}" data-note="${esc(k)}" placeholder="Pour t’en souvenir la prochaine fois">${esc(E.notes[k])}</textarea></label>`;
 
 /* Dossier de fichiers : demandé une seule fois, puis relu à chaque ouverture. */
@@ -58,8 +61,8 @@ function lecteur(b, o = {}) {
   const boucleOn = b.boucle !== false, vits = yt ? video.vitesses.filter(v => v <= 1.25) : [];
   return `<div class="pan">${o.titre ? `<b>${esc(o.titre)}</b>` : ''}${yt ? `<div id="yt" class="yt" data-fige style="margin-top:10px"></div>${video.erreur ? `<p role="alert">${esc(video.erreur)} <a href="https://www.youtube.com/watch?v=${esc(b.v)}&t=${Math.floor(b.a)}s" target="_blank" rel="noopener" style="color:inherit">L’ouvrir sur YouTube ↗</a></p>` : ''}`
     : `<div class="zone" aria-hidden="true"><i id="zab"></i><b id="ztete"></b></div><label class="s" for="tete"><span id="tpos">0:00</span></label><input type="range" id="tete" data-r="tete" min="0" max="1000" value="0" aria-label="Position dans la piste">`}
-  <div class="row" style="margin-top:12px">${btn('lire', compte ? 'Décompte…' : L.joue ? 'Pause' : '▶ Lire', { c: L.joue || compte ? '' : 'go', style: 'min-height:52px;font-size:18px;padding:0 24px' })}${btn('debut', 'Au début')}${btn('boucler', 'Boucle', { on: boucleOn })}${btn('ajuster', ajuste ? 'Terminé' : 'Ajuster le passage', { on: ajuste })}</div>
-  ${ajuste ? [['a', 'Début'], ['b', 'Fin']].map(([k, t]) => `<div class="row" style="margin-top:10px"><b style="width:52px">${t}</b><input class="court" id="ab-${k}" data-ab="${k}" value="${b[k] == null ? '' : pos(b[k])}" placeholder="fin" aria-label="${t} du passage">${[[-1, '−1 s'], [-.1, '−0,1'], [.1, '+0,1'], [1, '+1 s']].map(([d, u]) => btn('bord', u, { x: d, k, 'aria-label': t + ' ' + u })).join('')}${btn('ici', 'Ici', { k, title: 'Prend la position actuelle' })}</div>`).join('') : `<p class="s">${b.b != null || b.a ? `Passage de ${pos(b.a)} à ${b.b == null ? 'la fin' : pos(b.b)}` : 'Du début à la fin'}</p>`}
+  <div class="row" style="margin-top:12px">${btn('lire', compte ? 'Décompte…' : L.joue ? 'Pause' : '▶ Lire', { c: L.joue || compte ? '' : 'go', style: 'min-height:52px;font-size:18px;padding:0 24px' })}${btn('debut', 'Au début')}${btn('boucler', 'Boucle', { on: boucleOn })}${ajuste ? '' : btn('ajuster', 'Ajuster le passage')}</div>
+  ${ajuste ? `<div class="reglage" role="group" aria-label="Réglage du passage"><b>Réglage du passage</b>${[['a', 'Début'], ['b', 'Fin']].map(([k, t]) => `<div class="row" style="margin-top:10px"><b style="width:52px">${t}</b><input class="court" id="ab-${k}" data-ab="${k}" value="${b[k] == null ? '' : pos(b[k])}" placeholder="fin" aria-label="${t} du passage">${[[-1, '−1 s'], [-.1, '−0,1'], [.1, '+0,1'], [1, '+1 s']].map(([d, u]) => btn('bord', u, { x: d, k, 'aria-label': t + ' ' + u })).join('')}${btn('ici', 'Ici', { k, title: 'Prend la position actuelle' })}</div>`).join('')}<p class="s">Tout est enregistré au fur et à mesure.</p>${btn('ajuster', 'Fermer le réglage du passage', { style: 'width:100%' })}</div>` : `<p class="s">${b.b != null || b.a ? `Passage de ${pos(b.a)} à ${b.b == null ? 'la fin' : pos(b.b)}` : 'Du début à la fin'}</p>`}
   ${yt ? `<div class="row" style="margin-top:8px">${press('vit', vits.map(v => [v, Math.round(v * 100) + ' %']), b.vit)}</div>`
     : `<div class="row" style="margin-top:8px">${btn('tempoP', '−5', { x: -5, 'aria-label': 'Ralentir de 5' })}<span class="num bpm">${tempoDe(b) ?? Math.round(b.vit * 100) + ' %'}</span>${btn('tempoP', '+5', { x: 5, 'aria-label': 'Accélérer de 5' })}${btn('paliers', 'Monter par paliers', { on: b.paliers })}</div><p class="s">${b.paliers ? `+5 tous les 3 tours de boucle, jusqu’à ${o.max || b.max || b.bpm}.` : 'La tonalité ne change pas.'}</p><label class="c"><input type="checkbox" data-reg="decomptePiste" ${S.decomptePiste ? 'checked' : ''}>Une mesure de décompte avant de partir</label>`}</div>`;
 }
@@ -312,10 +315,13 @@ function ouvrirLecon(u) {
   fenetre = window.open(u, 'lecon', `popup=yes,left=${g},top=${sc.availTop || 0},width=${l},height=${sc.availHeight}`);
   if (!fenetre) { avis('Le navigateur a bloqué la fenêtre. Autorise les fenêtres pop-up pour cette page, puis réessaie.'); return; }
   fen = u; ranger();
+  /* Si cette page est cachée juste après, c'est qu'un onglet s'est ouvert à la place de la fenêtre. */
+  setTimeout(() => { if (document.hidden) { onglet = true; fen = fenetre = null; ranger(); rendre(); } }, 700);
 }
 function ranger() { const g = (screen.availLeft || 0) + Math.floor(screen.availWidth / 2) - window.screenX, s = !!fen && g > 340 && g < innerWidth; document.documentElement.classList.toggle('split', s); document.documentElement.style.setProperty('--gauche', g + 'px'); }
 function fermerLecon() { try { fenetre?.close(); } catch {} fenetre = fen = null; ranger(); }
 addEventListener('resize', ranger);
+pleinEcran.addEventListener('change', () => { onglet = false; if (P) rendre(); });
 
 /* ---------- Fichiers : programme et sauvegarde ---------- */
 async function ouvrirFichier(f) {

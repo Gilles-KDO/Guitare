@@ -67,3 +67,5 @@ details{border-bottom:1px solid var(--line);padding:4px 0}summary{cursor:pointer
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 .g3>.pan{margin-top:0}
 .g3>.pan .row{margin-top:12px}.pan p+.row{margin-top:12px}
+.reglage{border:1px solid var(--cream);border-radius:10px;padding:14px;margin-top:14px}.reglage>p{margin:12px 0}
+a.b.go{background:var(--red);border-color:var(--red);color:#fff;min-height:64px}

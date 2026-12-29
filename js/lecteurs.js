@@ -47,9 +47,9 @@ export const video = {
     try { await chargerAPI(); } catch (e) { if (this.hote === h) { this.erreur = 'YouTube est injoignable. Vérifie ta connexion.'; this.hote = null; this.auBouger?.(); } return; }
     if (this.hote !== h || this.id !== id) return;
     this.p = new YT.Player(place, { videoId: id, host: 'https://www.youtube-nocookie.com', width: '100%', height: '100%', playerVars: { start: Math.floor(a), playsinline: 1, rel: 0, origin: location.origin },
-      events: { onReady: () => { this.pret = true; const l = this.p.getAvailablePlaybackRates?.(); if (l?.length) this.vitesses = l.filter(x => x >= .25 && x <= 1.5); this.p.setPlaybackRate(this.v); this.auBouger?.(); },
-        onStateChange: e => { clearInterval(this._id); if (e.data === 1) { this.p.setPlaybackRate(this.v); this._id = setInterval(() => this.suivre(), 100); } if (e.data === 0 && this.boucle) this.jouer(); this.auBouger?.(); },
-        onError: e => { this.erreur = ERR[e.data] || 'La vidéo ne peut pas être lue ici.'; this.auBouger?.(); } } });
+      events: { onReady: () => { if (this.hote !== h || this.id !== id) return; this.pret = true; const l = this.p.getAvailablePlaybackRates?.(); if (l?.length) this.vitesses = l.filter(x => x >= .25 && x <= 1.5); this.p.setPlaybackRate(this.v); this.auBouger?.(); },
+        onStateChange: e => { if (this.hote !== h || !this.p) return; clearInterval(this._id); if (e.data === 1) { this.p.setPlaybackRate(this.v); this._id = setInterval(() => this.suivre(), 100); } if (e.data === 0 && this.boucle) this.jouer(); this.auBouger?.(); },
+        onError: e => { if (this.hote !== h) return; this.erreur = ERR[e.data] || 'La vidéo ne peut pas être lue ici.'; this.auBouger?.(); } } });
   },
   suivre() { if (this.boucle && this.b != null && this.t >= this.b) this.p.seekTo(this.a, true); },
   get t() { return this.pret ? this.p.getCurrentTime() || 0 : 0; },
