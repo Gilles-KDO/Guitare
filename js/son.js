@@ -1,4 +1,5 @@
 /* Sons : carillon, et métronome avec mesure, subdivisions, accents, décompte et accélération. */
+import { STYLES, frappes, coup } from './batterie.js';
 let ac = null, sortie = null;
 export function reveiller() {
   if (!ac || ac.state === 'closed') { ac = new (window.AudioContext || window.webkitAudioContext)(); sortie = ac.createDynamicsCompressor(); sortie.connect(ac.destination); }
@@ -25,7 +26,8 @@ export const essai = () => { reveiller(); [880, 587, 587, 587].forEach((f, i) =>
 export const metro = {
   marche: false, bpm: 60, r: null, auTemps: null, auTempo: null, file: [], _id: null,
   demarrer(bpm, r, accel) {
-    reveiller(); this.arreter(); Object.assign(this, { bpm, r, accel, marche: true, i: -(r.decompte || 0) * r.temps * r.sub, prochain: ac.currentTime + .12 });
+    reveiller(); this.arreter(); if (r.batt) { const s = STYLES[r.style] || STYLES.rock; r = { ...r, temps: s.temps || 4, sub: s.sub }; }
+    Object.assign(this, { bpm, r, accel, marche: true, i: -(r.decompte || 0) * r.temps * r.sub, prochain: ac.currentTime + .12 });
     this._id = setInterval(() => this.planifier(), 25);
   },
   arreter() { clearInterval(this._id); this.marche = false; this.file.forEach(clearTimeout); this.file = []; },
@@ -36,7 +38,8 @@ export const metro = {
       const a = this.accel;
       if (a?.on && i > 0 && i % (a.mesures * temps * sub) === 0 && this.bpm < a.max) { this.bpm = Math.min(a.max, this.bpm + a.pas); this.auTempo?.(this.bpm); }
       const force = compte ? 1 : accents[t] ?? 1;
-      if (plein && force) note(compte ? 1047 : force === 2 ? 880 : 587, this.prochain, .16, vol * (force === 2 ? 1 : .8));
+      if (this.r.batt && !compte) { for (const [v, g] of frappes(this.r.style, Math.floor(i / (temps * sub)), k, this.r.casse)) coup(ac, sortie, v, this.prochain, vol * g * .7); }
+      else if (plein && force) note(compte ? 1047 : force === 2 ? 880 : 587, this.prochain, .16, vol * (force === 2 ? 1 : .8));
       else if (!plein && !compte && force) note(440, this.prochain, .07, vol * .4);
       if (plein) this.file.push(setTimeout(() => this.auTemps?.(t, compte), Math.max(0, this.prochain - h) * 1000));
       if (this.file.length > 40) this.file.splice(0, 20);

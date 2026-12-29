@@ -27,6 +27,11 @@ export const audio = {
   fermer() { this.el?.pause(); if (this._url) URL.revokeObjectURL(this._url); Object.assign(this, { el: null, cle: null, _url: null, a: 0, b: null, boucle: false, tours: 0 }); },
 };
 
+/* 250 hauteurs entre 0 et 1, du début à la fin de la piste. */
+export async function onde(f, n = 250) {
+  const d = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await f.arrayBuffer()), x = d.getChannelData(0), p = Math.floor(x.length / n), l = [...Array(n)].map((_, i) => { let s = 0; for (let k = i * p; k < (i + 1) * p; k += 4) s += x[k] * x[k]; return Math.sqrt(s / (p / 4)); }), m = Math.max(...l) || 1;
+  return l.map(v => Math.sqrt(v / m));
+}
 export const idYT = u => { const m = String(u).match(/(?:youtu\.be\/|[?&]v=|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})/) || String(u).match(/^([\w-]{11})$/); return m ? m[1] : null; };
 let api;
 const chargerAPI = () => api ??= new Promise((ok, non) => {

@@ -15,31 +15,60 @@ export function choisirPartie(l, contexte, partie = '') {
   return (c.find(([, t]) => num && t.includes(num)) || c[0])?.[0] ?? (l.length ? 0 : -1);
 }
 
+/* Piste MP3 qui accompagne une tablature. */
+class Piste {
+  async charger(f) { this.url = URL.createObjectURL(f); const e = this.el = new Audio(this.url); e.preservesPitch = true; await new Promise((ok, non) => { e.addEventListener('loadedmetadata', ok, { once: true }); e.addEventListener('error', () => non(new Error('piste illisible')), { once: true }); }); return this; }
+  get joue() { return !this.el.paused; }
+  fermer() { this.el?.pause(); if (this.url) URL.revokeObjectURL(this.url); this.el = this.url = null; }
+}
+/* Instant de chaque mesure du jam dans la piste. Calculé une fois par fichier, puis gardé. */
+async function calage(at, score, settings, fichier, bpm) {
+  const m = new at.midi.MidiFile(), g = new at.midi.MidiFileGenerator(score, settings, new at.midi.AlphaSynthMidiFileHandler(m)); g.generate();
+  const l = barresJam(score, g.tickLookup), t0 = l[0].start, notes = m.events.filter(e => e.type === 0x90 && e.tick >= t0).map(e => [(e.tick - t0) / 960, e.noteKey, 1]);
+  const oct = await fichier.arrayBuffer(), d = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(oct), x = Float32Array.from(d.getChannelData(0)); if (d.numberOfChannels > 1) { const y = d.getChannelData(1); for (let i = 0; i < x.length; i++) x[i] = (x[i] + y[i]) / 2; }
+  const w = new Worker(new URL('./caler.js', import.meta.url), { type: 'module' });
+  try { return await new Promise((ok, non) => { w.onmessage = e => e.data.erreur ? non(new Error(e.data.erreur)) : ok(e.data); w.onerror = () => non(new Error('calage')); w.postMessage([x, notes, l.map(b => (b.start - t0) / 960), (l.at(-1).end - t0) / 960, bpm], [x.buffer]); }); } finally { w.terminate(); }
+}
+function barresJam(score, c) { const p = parties(nommees(score)), j = p.find(s => /jam\s*along/i.test(s.nom)); return c.masterBars.filter(b => b.masterBar.index >= (j?.de || 0)); }
+const nommees = s => s.masterBars.map((m, i) => ({ i, nom: m.section && (m.section.text || m.section.marker) }));
+
 export const gp = {
   type: 'gp', api: null, cle: null, hote: null, pret: false, joue: false, liste: [], partie: -1, choisi: false, tempo: 0, bpm: 0, erreur: '', auBouger: null, chargement: 0,
   async installer(h, cle, fichier, o) {
     this.fermer(); this.hote = h; this.cle = cle; const moi = this._n = (this._n || 0) + 1, ici = () => this._n === moi && this.cle === cle;
     try {
-      const [at, oct] = await Promise.all([import('../vendor/alphatab/alphaTab.min.mjs'), fichier().then(f => f.arrayBuffer())]); if (!ici()) return;
+      const [at, oct, son] = await Promise.all([import('../vendor/alphatab/alphaTab.min.mjs'), fichier().then(f => f.arrayBuffer()), o.piste?.fichier()]); if (!ici()) return;
       const place = document.createElement('div'); h.replaceChildren(place); h.scrollTop = 0;
       const api = this.api = new at.AlphaTabApi(place, {
         core: { fontDirectory: V + 'alphatab/font/' }, display: { scale: o.zoom || 1, layoutMode: 'page' },
-        player: { playerMode: 'enabledSynthesizer', soundFont: V + 'alphatab/soundfont/default.sf3', scrollElement: h, scrollMode: 'continuous', scrollOffsetY: -30 },
+        player: { playerMode: o.piste ? 'enabledExternalMedia' : 'enabledSynthesizer', soundFont: o.piste ? null : V + 'alphatab/soundfont/default.sf3', scrollElement: h, scrollMode: 'continuous', scrollOffsetY: -30 },
       });
       api.error.on(e => { if (!ici() || this.pret) return; console.warn(e); this.erreur = 'Ce fichier Guitar Pro ne s’ouvre pas.'; this.auBouger?.(); });
-      api.scoreLoaded.on(s => { if (!ici()) return; this.score = s; this.tempo = Math.round(s.tempo); this.liste = parties(s.masterBars.map((m, i) => ({ i, nom: m.section && (m.section.text || m.section.marker) }))); this.partie = choisirPartie(this.liste, o.contexte, o.partie); this.bpm = o.bpm || this.tempo; });
+      api.scoreLoaded.on(s => { if (!ici()) return; this.score = s; this.tempo = o.piste?.bpm || Math.round(s.tempo); this.liste = parties(nommees(s)); if (o.piste) { const j = this.liste.findIndex(x => /jam\s*along/i.test(x.nom)); if (j > 0) this.liste = this.liste.slice(j); } this.partie = choisirPartie(this.liste, o.contexte, o.partie); this.bpm = o.bpm || this.tempo; });
       api.playerReady.on(() => { if (!ici() || this.pret) return; this.pret = true; this.regler(o); this.aller(this.partie); this.auBouger?.(); });
       api.soundFontLoad.on(e => { if (ici()) { const p = e.total ? Math.round(e.loaded / e.total * 100) : 0; if (p !== this.chargement) { this.chargement = p; this.auBouger?.(); } } });
       api.playerStateChanged.on(e => { if (!ici()) return; const j = e.state === 1; if (j !== this.joue) { this.joue = j; this.auBouger?.(); } });
       /* Un clic place le curseur, un glissé choisit des mesures : c'est alors ce passage qui joue. */
       api.playbackRangeChanged.on(e => { if (!ici()) return; const r = e.playbackRange, c = !!r && !!this._r && (r.startTick !== this._r[0] || r.endTick !== this._r[1]); h.classList.toggle('choisi', c); if (c !== this.choisi) { this.choisi = c; this.auBouger?.(); } });
-      api.load(new Uint8Array(oct));
+      if (!o.piste) { api.load(new Uint8Array(oct)); return; }
+      const score = at.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(oct), api.settings), piste = new Piste();
+      let t = o.piste.cale?.t; if (!t) { this.etape = 'Calage de la tablature sur la piste…'; this.auBouger?.(); const r = await calage(at, score, api.settings, son, o.piste.bpm); if (!ici()) return; t = r.t; o.piste.garder({ t, accord: r.accord }); }
+      await piste.charger(son); if (!ici()) { piste.fermer(); return; } this.piste = piste; this.decal = o.piste.cale?.d || 0; this.t0 = t[0];
+      const el = piste.el, vus = {}, c = new at.midi.MidiFile(), g = new at.midi.MidiFileGenerator(score, api.settings, new at.midi.AlphaSynthMidiFileHandler(c)); g.generate();
+      score.applyFlatSyncPoints(barresJam(score, g.tickLookup).map((b, i) => { const n = b.masterBar.index, k = vus[n] = (vus[n] ?? -1) + 1; return { barIndex: n, barPosition: 0, barOccurence: k, millisecondOffset: t[i] * 1000 }; }));
+      const dire = () => { if (this.piste !== piste || !api.player?.output) return; const x = el.currentTime - this.decal; if (x >= this.t0) api.player.output.updatePosition(x * 1000); }, suivre = () => { dire(); if (this.piste === piste && !el.paused) setTimeout(suivre, 40); };
+      const h1 = { get backingTrackDuration() { return el.duration * 1000; }, get playbackRate() { return el.playbackRate; }, set playbackRate(v) { el.playbackRate = Math.max(.25, Math.min(2, v)); }, get masterVolume() { return el.volume; }, set masterVolume(v) { el.volume = Math.max(0, Math.min(1, v)); },
+        seekTo: ms => { el.currentTime = Math.max(0, ms / 1000 + this.decal); }, play: () => { if (this.dec && Math.abs(el.currentTime - this.decal - this.t0) < .25) el.currentTime = Math.max(0, this.t0 + this.decal - 8 * 60 / o.piste.bpm); el.play().then(suivre).catch(() => api.pause()); }, pause: () => el.pause() };
+      el.addEventListener('ended', () => { if (this.piste === piste) api.pause(); });
+      const brancher = () => { if (api.player?.output && 'handler' in api.player.output) api.player.output.handler = h1; }; brancher(); api.midiLoaded.on(brancher);
+      this.etape = ''; api.renderScore(score, [0]);
     } catch (e) { if (ici()) { console.warn(e); this.erreur = 'La tablature ne s’ouvre pas. Le fichier est peut-être abîmé ou déplacé.'; this.auBouger?.(); } }
   },
   regler(o) {
     const a = this.api; if (!a) return; if (o.bpm) this.bpm = o.bpm;
-    a.playbackSpeed = this.bpm / (this.tempo || this.bpm); a.isLooping = !!o.boucle; a.countInVolume = o.decompte ? 1 : 0; a.metronomeVolume = o.metro ? .8 : 0;
-    if (this.score) a.changeTrackVolume(this.score.tracks, o.son === false ? 0 : 1);
+    a.playbackSpeed = this.bpm / (this.tempo || this.bpm); a.isLooping = !!o.boucle; this.dec = o.decompte; if (this.piste) this.decal = o.piste?.cale?.d || 0;
+    if (!this.piste) { a.countInVolume = o.decompte ? 1 : 0; a.metronomeVolume = o.metro ? .8 : 0; }
+    if (this.score && !this.piste) a.changeTrackVolume(this.score.tracks, o.son === false ? 0 : 1);
     if (o.zoom && a.settings.display.scale !== o.zoom) { a.settings.display.scale = o.zoom; a.updateSettings(); a.render(); }
   },
   bornes(i) { const c = this.api?.tickCache, s = this.liste[i], m = this.score?.masterBars; if (!c || !m) return null; const f = c.masterBars; if (!s) return [0, f.at(-1).end]; const de = c.getMasterBarStart(m[s.de]), fin = f.filter(x => x.masterBar.index >= s.de && x.masterBar.index <= s.a).at(-1); return [de, fin.end]; },
@@ -47,7 +76,7 @@ export const gp = {
   debut() { const r = this.api?.playbackRange; if (this.api) { this.api.tickPosition = r ? r.startTick : 0; setTimeout(() => this.api?.scrollToCursor(), 60); } },
   lire() { if (this.pret) this.api.playPause(); },
   pause() { if (this.joue) this.api.pause(); },
-  fermer() { this._n = (this._n || 0) + 1; try { this.api?.destroy(); } catch {} this.hote?.replaceChildren(); Object.assign(this, { api: null, cle: null, hote: null, score: null, pret: false, joue: false, liste: [], partie: -1, choisi: false, erreur: '', chargement: 0 }); },
+  fermer() { this._n = (this._n || 0) + 1; this.piste?.fermer(); try { this.api?.destroy(); } catch {} this.hote?.replaceChildren(); Object.assign(this, { piste: null, etape: '', api: null, cle: null, hote: null, score: null, pret: false, joue: false, liste: [], partie: -1, choisi: false, erreur: '', chargement: 0 }); },
 };
 
 export const pdf = {
@@ -56,7 +85,8 @@ export const pdf = {
     this.fermer(); this.hote = h; this.cle = cle; const moi = this._n = (this._n || 0) + 1, ici = () => this._n === moi && this.cle === cle;
     this.regler(o); this.p = this.marques[0];
     try {
-      const [lib, oct] = await Promise.all([import('../vendor/pdfjs/pdf.min.mjs'), fichier().then(f => f.arrayBuffer())]); if (!ici()) return;
+      const [lib, oct, son] = await Promise.all([import('../vendor/pdfjs/pdf.min.mjs'), fichier().then(f => f.arrayBuffer()), o.piste?.fichier()]); if (!ici()) return;
+      if (son) { const p = await new Piste().charger(son); if (!ici()) { p.fermer(); return; } this.piste = p; p.el.addEventListener('ended', () => this.pause()); this.regler(o); }
       lib.GlobalWorkerOptions.workerSrc = V + 'pdfjs/pdf.worker.min.mjs';
       const d = await lib.getDocument({ data: new Uint8Array(oct), standardFontDataUrl: V + 'pdfjs/standard_fonts/', wasmUrl: V + 'pdfjs/wasm/' }).promise; if (!ici()) { d.destroy(); return; }
       this.doc = d; this.pages = await Promise.all([...Array(d.numPages)].map((_, i) => d.getPage(i + 1))); if (!ici()) return;
@@ -74,15 +104,18 @@ export const pdf = {
   /* p = place dans le document, de 0 à 1. Le repère reste au tiers de l'écran pendant que la page monte. */
   placer() { const h = this.hote; if (!h) return; const y = this.p * this.total; h.scrollTop = this._s = Math.max(0, Math.min(h.scrollHeight - h.clientHeight, y - h.clientHeight * .33)); const r = h.querySelector('.repere'); if (r) r.style.top = y + 'px'; },
   relire() { const h = this.hote; this.p = Math.max(0, Math.min(1, (h.scrollTop + (h.scrollTop < 2 ? 0 : h.clientHeight * .33)) / this.total)); },
-  regler(o) { this.duree = o.duree || 180; this.marques = o.marques || [0, 1]; if (o.zoom && o.zoom !== this.zoom) { this.zoom = o.zoom; if (this.pret) this.peindre(); } this.boucle = o.boucle; },
-  lire() { if (this.joue) return this.pause(); if (!this.pret) return; if (Math.abs(this.hote.scrollTop - this._s) > 4) this.relire(); if (this.p < this.marques[0] - .001 || this.p >= this.marques[1] - .002) this.p = this.marques[0]; this.joue = true; this._h = performance.now(); this.auBouger?.(); requestAnimationFrame(() => this.pas()); },
+  regler(o) { this.duree = o.duree || 180; this.marques = o.marques || [0, 1]; if (o.zoom && o.zoom !== this.zoom) { this.zoom = o.zoom; if (this.pret) this.peindre(); } this.boucle = o.boucle; if (this.piste) { this.bpm = o.bpm || o.piste.bpm; this.piste.el.playbackRate = Math.max(.25, Math.min(2, this.bpm / o.piste.bpm)); } },
+  lire() { if (this.joue) return this.pause(); if (!this.pret) return; if (Math.abs(this.hote.scrollTop - this._s) > 4) this.relire(); if (this.p < this.marques[0] - .001 || this.p >= this.marques[1] - .002) this.p = this.marques[0]; if (this.piste) { const e = this.piste.el; if (e.ended || e.duration - e.currentTime < 1) e.currentTime = 0; this._e = this.p - this.place(); e.play().catch(() => this.pause()); } this.joue = true; this._h = performance.now(); this.auBouger?.(); requestAnimationFrame(() => this.pas()); },
   pas() {
     if (!this.joue) return; const n = performance.now(), dt = Math.min(500, n - this._h) / 1000, [a, b] = this.marques; this._h = n;
-    if (Math.abs(this.hote.scrollTop - this._s) > 4) this.relire(); else this.p += dt / this.duree * (b - a);
+    if (Math.abs(this.hote.scrollTop - this._s) > 4) { this.relire(); if (this.piste) this._e = this.p - this.place(); } else if (this.piste) this.p = this.place() + this._e; else this.p += dt / this.duree * (b - a);
+    if (this.piste) { this.p = Math.min(b, this.p); this.placer(); requestAnimationFrame(() => this.pas()); return; }
     if (this.p >= b) { if (this.boucle) this.p = a; else { this.p = b; this.placer(); return this.pause(); } }
     this.placer(); requestAnimationFrame(() => this.pas());
   },
-  debut() { this.p = this.marques[0]; this.placer(); },
-  pause() { if (this.joue) { this.joue = false; this.auBouger?.(); } },
-  fermer() { this._n = (this._n || 0) + 1; this._ro?.disconnect(); this.joue = false; try { this.doc?.destroy(); } catch {} this.hote?.replaceChildren(); Object.assign(this, { cle: null, hote: null, doc: null, pages: null, pret: false, erreur: '', _larg: 0 }); },
+  /* Avec une piste, la page avance au rythme de la musique, du début à la fin marqués. */
+  place() { const e = this.piste.el, [a, b] = this.marques; return a + e.currentTime / e.duration * (b - a); },
+  debut() { this.p = this.marques[0]; if (this.piste) { this.piste.el.currentTime = 0; this._e = 0; } this.placer(); },
+  pause() { if (this.joue) { this.piste?.el.pause(); this.joue = false; this.auBouger?.(); } },
+  fermer() { this._n = (this._n || 0) + 1; this._ro?.disconnect(); this.joue = false; this.piste?.fermer(); this.piste = null; try { this.doc?.destroy(); } catch {} this.hote?.replaceChildren(); Object.assign(this, { cle: null, hote: null, doc: null, pages: null, pret: false, erreur: '', _larg: 0 }); },
 };
