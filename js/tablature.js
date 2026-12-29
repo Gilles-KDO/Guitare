@@ -45,17 +45,20 @@ export const gp = {
       });
       api.error.on(e => { if (!ici() || this.pret) return; console.warn(e); this.erreur = 'Ce fichier Guitar Pro ne s’ouvre pas.'; this.auBouger?.(); });
       api.scoreLoaded.on(s => { if (!ici()) return; this.score = s; this.tempo = o.piste?.bpm || Math.round(s.tempo); this.liste = parties(nommees(s)); if (o.piste) { const j = this.liste.findIndex(x => /jam\s*along/i.test(x.nom)); if (j > 0) this.liste = this.liste.slice(j); } this.partie = choisirPartie(this.liste, o.contexte, o.partie); this.bpm = o.bpm || this.tempo; });
-      api.playerReady.on(() => { if (!ici() || this.pret) return; this.pret = true; this.regler(o); this.aller(this.partie); this.auBouger?.(); });
+      api.playerReady.on(() => { if (!ici() || this.pret) return; this.pret = true; this.regler(o); const m = o.mesures || o.secondes && this.t && this.barresDe(...o.secondes); if (!m) this.aller(this.partie); else { this.choisirMesures(m); this.choisi = !o.mesures; } this.auBouger?.(); });
       api.soundFontLoad.on(e => { if (ici()) { const p = e.total ? Math.round(e.loaded / e.total * 100) : 0; if (p !== this.chargement) { this.chargement = p; this.auBouger?.(); } } });
       api.playerStateChanged.on(e => { if (!ici()) return; const j = e.state === 1; if (j !== this.joue) { this.joue = j; this.auBouger?.(); } });
       /* Un clic place le curseur, un glissé choisit des mesures : c'est alors ce passage qui joue. */
-      api.playbackRangeChanged.on(e => { if (!ici()) return; const r = e.playbackRange, c = !!r && !!this._r && (r.startTick !== this._r[0] || r.endTick !== this._r[1]); h.classList.toggle('choisi', c); if (c !== this.choisi) { this.choisi = c; this.auBouger?.(); } });
+      api.playbackRangeChanged.on(e => { if (!ici()) return; const r = api.playbackRange, c = !!r && !!this._r && !this._soi && (r.startTick !== this._r[0] || r.endTick !== this._r[1]); if (c) this._m = null; h.classList.toggle('choisi', c || !!this._m); if (c !== this.choisi) { this.choisi = c; this.auBouger?.(); } });
+      /* Un tour de boucle : la position revient au début du passage. */
+      let av = 0; api.playerPositionChanged.on(e => { if (!ici()) return; const n = e.currentTick, r = api.playbackRange, d = r ? r.startTick : 0, f = r ? r.endTick : e.endTick; if (this.joue && api.isLooping && n < av && av > f - 2400 && n < d + 2400) this.auTour?.(++this.tours); av = n; });
+      api.postRenderFinished.on(() => { if (ici() && this.pret) setTimeout(() => { if (!this.choisi) this.surligner(); if (!this.joue) this.api?.scrollToCursor(); }, 80); });
       if (!o.piste) { api.load(new Uint8Array(oct)); return; }
       const score = at.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(oct), api.settings), piste = new Piste();
       let t = o.piste.cale?.t; if (!t) { this.etape = 'Calage de la tablature sur la piste…'; this.auBouger?.(); const r = await calage(at, score, api.settings, son, o.piste.bpm); if (!ici()) return; t = r.t; o.piste.garder({ t, accord: r.accord }); }
       await piste.charger(son); if (!ici()) { piste.fermer(); return; } this.piste = piste; this.decal = o.piste.cale?.d || 0; this.t0 = t[0];
-      const el = piste.el, vus = {}, c = new at.midi.MidiFile(), g = new at.midi.MidiFileGenerator(score, api.settings, new at.midi.AlphaSynthMidiFileHandler(c)); g.generate();
-      score.applyFlatSyncPoints(barresJam(score, g.tickLookup).map((b, i) => { const n = b.masterBar.index, k = vus[n] = (vus[n] ?? -1) + 1; return { barIndex: n, barPosition: 0, barOccurence: k, millisecondOffset: t[i] * 1000 }; }));
+      this.t = t; const el = piste.el, vus = {}, c = new at.midi.MidiFile(), g = new at.midi.MidiFileGenerator(score, api.settings, new at.midi.AlphaSynthMidiFileHandler(c)); g.generate();
+      this.barres = barresJam(score, g.tickLookup); score.applyFlatSyncPoints(this.barres.map((b, i) => { const n = b.masterBar.index, k = vus[n] = (vus[n] ?? -1) + 1; return { barIndex: n, barPosition: 0, barOccurence: k, millisecondOffset: t[i] * 1000 }; }));
       const dire = () => { if (this.piste !== piste || !api.player?.output) return; const x = el.currentTime - this.decal; if (x >= this.t0) api.player.output.updatePosition(x * 1000); }, suivre = () => { dire(); if (this.piste === piste && !el.paused) setTimeout(suivre, 40); };
       const h1 = { get backingTrackDuration() { return el.duration * 1000; }, get playbackRate() { return el.playbackRate; }, set playbackRate(v) { el.playbackRate = Math.max(.25, Math.min(2, v)); }, get masterVolume() { return el.volume; }, set masterVolume(v) { el.volume = Math.max(0, Math.min(1, v)); },
         seekTo: ms => { el.currentTime = Math.max(0, ms / 1000 + this.decal); }, play: () => { if (this.dec && Math.abs(el.currentTime - this.decal - this.t0) < .25) el.currentTime = Math.max(0, this.t0 + this.decal - 8 * 60 / o.piste.bpm); el.play().then(suivre).catch(() => api.pause()); }, pause: () => el.pause() };
@@ -66,17 +69,24 @@ export const gp = {
   },
   regler(o) {
     const a = this.api; if (!a) return; if (o.bpm) this.bpm = o.bpm;
-    a.playbackSpeed = this.bpm / (this.tempo || this.bpm); a.isLooping = !!o.boucle; this.dec = o.decompte; if (this.piste) this.decal = o.piste?.cale?.d || 0;
+    this.tours = 0; a.playbackSpeed = this.bpm / (this.tempo || this.bpm); a.isLooping = !!o.boucle; this.dec = o.decompte; if (this.piste) this.decal = o.piste?.cale?.d || 0;
     if (!this.piste) { a.countInVolume = o.decompte ? 1 : 0; a.metronomeVolume = o.metro ? .8 : 0; }
     if (this.score && !this.piste) a.changeTrackVolume(this.score.tracks, o.son === false ? 0 : 1);
     if (o.zoom && a.settings.display.scale !== o.zoom) { a.settings.display.scale = o.zoom; a.updateSettings(); a.render(); }
   },
-  bornes(i) { const c = this.api?.tickCache, s = this.liste[i], m = this.score?.masterBars; if (!c || !m) return null; const f = c.masterBars; if (!s) return [0, f.at(-1).end]; const de = c.getMasterBarStart(m[s.de]), fin = f.filter(x => x.masterBar.index >= s.de && x.masterBar.index <= s.a).at(-1); return [de, fin.end]; },
-  aller(i) { this.partie = i; const b = this.bornes(i); if (!b) return; this._r = b; this.api.playbackRange = i < 0 ? null : { startTick: b[0], endTick: b[1] }; this.api.tickPosition = b[0]; this.choisi = false; this.hote.classList.remove('choisi'); setTimeout(() => this.api?.scrollToCursor(), 60); },
-  debut() { const r = this.api?.playbackRange; if (this.api) { this.api.tickPosition = r ? r.startTick : 0; setTimeout(() => this.api?.scrollToCursor(), 60); } },
+  bornes(i) { const c = this.api?.tickCache, s = this.liste[i], m = this.score?.masterBars; if (!c || !m) return null; const f = c.masterBars; if (!s) return this.barres?.length ? [this.barres[0].start, this.barres.at(-1).end] : [0, f.at(-1).end]; const de = c.getMasterBarStart(m[s.de]), fin = f.filter(x => x.masterBar.index >= s.de && x.masterBar.index <= s.a).at(-1); return [de, fin.end]; },
+  aller(i) { this.partie = i; const b = this.bornes(i); if (!b) return; this._r = b; this.api.playbackRange = i < 0 ? null : { startTick: b[0], endTick: b[1] }; this.api.tickPosition = b[0]; this.choisi = false; this._m = null; this.tours = 0; this.api.clearPlaybackRangeHighlight?.(); this.hote.classList.remove('choisi'); setTimeout(() => this.api?.scrollToCursor(), 60); },
+  /* Mesures du passage en cours : première, dernière (comptées depuis 0), et rang dans l'ordre joué, car une reprise repasse par les mêmes mesures. */
+  mesures() { const r = this.api?.playbackRange, l = this.api?.tickCache?.masterBars; if (!r || !l) return null; const n = l.findIndex(b => b.end > r.startTick), x = l.filter(b => b.end > r.startTick && b.start < r.endTick).map(b => b.masterBar.index); return x.length ? [Math.min(...x), Math.max(...x), n] : null; },
+  choisirMesures([de, a, n]) { const l = this.api?.tickCache?.masterBars; if (!l) return; const i = l[n]?.masterBar.index === de ? n : l.findIndex(b => b.masterBar.index === de), j = l.findIndex((b, k) => k >= i && b.masterBar.index === a); if (i < 0 || j < 0) return; this._soi = true; this._r = [l[i].start, l[j].end]; this.api.playbackRange = { startTick: l[i].start, endTick: l[j].end }; this.api.tickPosition = l[i].start; this._soi = false; this.choisi = false; this.tours = 0; this.hote.classList.add('choisi'); this._m = [de, a]; this.surligner(); setTimeout(() => this.api?.scrollToCursor(), 60); },
+  surligner() { if (!this._m || !this.api?.highlightPlaybackRange) return; const t = this.api.tracks?.[0] || this.score.tracks[0], b = i => t.staves[0].bars[i].voices[0].beats, x = b(this._m[0])[0], y = b(this._m[1]).at(-1); if (x && y) this.api.highlightPlaybackRange(x, y); },
+  /* Correspondance entre mesures et secondes de la piste. */
+  secondes() { const r = this.api?.playbackRange; if (!r || !this.t) return null; const i = this.barres.findIndex(b => b.end > r.startTick), j = this.barres.findLastIndex(b => b.start < r.endTick), f = v => Math.round((v + this.decal) * 10) / 10; return i < 0 || j < i ? null : [Math.max(0, f(this.t[i])), this.t[j + 1] ? f(this.t[j + 1]) : null]; },
+  barresDe(a, b) { const t = this.t, d = this.decal, i = Math.max(0, t.findLastIndex(v => v + d <= a + .4)), j = b == null ? t.length - 1 : Math.max(i, t.findLastIndex(v => v + d < b - .4)); return [this.barres[i].masterBar.index, this.barres[j].masterBar.index, this.api.tickCache.masterBars.findIndex(b => b.start === this.barres[i].start)]; },
+  debut() { const r = this.api?.playbackRange; if (this.api) { this.api.tickPosition = r ? r.startTick : this.bornes(-1)?.[0] || 0; setTimeout(() => this.api?.scrollToCursor(), 60); } },
   lire() { if (this.pret) this.api.playPause(); },
   pause() { if (this.joue) this.api.pause(); },
-  fermer() { this._n = (this._n || 0) + 1; this.piste?.fermer(); try { this.api?.destroy(); } catch {} this.hote?.replaceChildren(); Object.assign(this, { piste: null, etape: '', api: null, cle: null, hote: null, score: null, pret: false, joue: false, liste: [], partie: -1, choisi: false, erreur: '', chargement: 0 }); },
+  fermer() { this._n = (this._n || 0) + 1; this.piste?.fermer(); try { this.api?.destroy(); } catch {} this.hote?.replaceChildren(); Object.assign(this, { piste: null, t: null, _m: null, barres: null, tours: 0, etape: '', api: null, cle: null, hote: null, score: null, pret: false, joue: false, liste: [], partie: -1, choisi: false, erreur: '', chargement: 0 }); },
 };
 
 export const pdf = {
@@ -90,7 +100,8 @@ export const pdf = {
       lib.GlobalWorkerOptions.workerSrc = V + 'pdfjs/pdf.worker.min.mjs';
       const d = await lib.getDocument({ data: new Uint8Array(oct), standardFontDataUrl: V + 'pdfjs/standard_fonts/', wasmUrl: V + 'pdfjs/wasm/' }).promise; if (!ici()) { d.destroy(); return; }
       this.doc = d; this.pages = await Promise.all([...Array(d.numPages)].map((_, i) => d.getPage(i + 1))); if (!ici()) return;
-      this.pret = true; this._ro = new ResizeObserver(() => { clearTimeout(this._rt); this._rt = setTimeout(() => ici() && this.peindre(), 150); }); this._ro.observe(h); this.peindre(); this.auBouger?.();
+      this.pret = true; this._ro = new ResizeObserver(() => { clearTimeout(this._rt); this._rt = setTimeout(() => ici() && this.peindre(), 150); }); this._ro.observe(h); h.onscroll = () => { if (ici() && !this.joue && this.pret && Math.abs(h.scrollTop - this._s) > 2) this.relire(); };
+      h.onclick = e => { const r = h.firstChild?.getBoundingClientRect(); if (!ici() || !r) return; this.p = Math.max(0, Math.min(1, (e.clientY - r.top) / this.total)); this._s = h.scrollTop; this.trait(); if (this.piste) this._e = this.p - this.place(); }; this.peindre(); this.auBouger?.();
     } catch (e) { if (ici()) { console.warn(e); this.erreur = 'La tablature ne s’ouvre pas. Le fichier est peut-être abîmé ou déplacé.'; this.auBouger?.(); } }
   },
   async peindre() {
@@ -102,8 +113,13 @@ export const pdf = {
   },
   get total() { return this.hote?.firstChild?.offsetHeight || 1; },
   /* p = place dans le document, de 0 à 1. Le repère reste au tiers de l'écran pendant que la page monte. */
-  placer() { const h = this.hote; if (!h) return; const y = this.p * this.total; h.scrollTop = this._s = Math.max(0, Math.min(h.scrollHeight - h.clientHeight, y - h.clientHeight * .33)); const r = h.querySelector('.repere'); if (r) r.style.top = y + 'px'; },
-  relire() { const h = this.hote; this.p = Math.max(0, Math.min(1, (h.scrollTop + (h.scrollTop < 2 ? 0 : h.clientHeight * .33)) / this.total)); },
+  /* Défiler à la main déplace la page sous le repère ; un clic pose le repère où l'on veut. Aux deux bouts, le repère descend plus vite pour atteindre toute la page. */
+  get _h1() { const h = this.hote, H = h.clientHeight; return [H * .33, H * .67, h.scrollHeight - H]; },
+  yDe(s) { const [a, b, M] = this._h1, t = this.total; return M < a + b ? s / Math.max(1, M) * t : s < a ? 2 * s : s > M - b ? t - 2 * (M - s) : s + a; },
+  sDe(y) { const [a, b, M] = this._h1, t = this.total; return M < a + b ? y / t * M : y < 2 * a ? y / 2 : y > t - 2 * b ? M - (t - y) / 2 : y - a; },
+  trait() { const r = this.hote?.querySelector('.repere'); if (r) r.style.top = this.p * this.total + 'px'; },
+  placer() { const h = this.hote; if (!h) return; h.scrollTop = Math.max(0, this.sDe(this.p * this.total)); this._s = h.scrollTop; this.trait(); },
+  relire() { this._s = this.hote.scrollTop; this.p = Math.max(0, Math.min(1, this.yDe(this._s) / this.total)); this.trait(); },
   regler(o) { this.duree = o.duree || 180; this.marques = o.marques || [0, 1]; if (o.zoom && o.zoom !== this.zoom) { this.zoom = o.zoom; if (this.pret) this.peindre(); } this.boucle = o.boucle; if (this.piste) { this.bpm = o.bpm || o.piste.bpm; this.piste.el.playbackRate = Math.max(.25, Math.min(2, this.bpm / o.piste.bpm)); } },
   lire() { if (this.joue) return this.pause(); if (!this.pret) return; if (Math.abs(this.hote.scrollTop - this._s) > 4) this.relire(); if (this.p < this.marques[0] - .001 || this.p >= this.marques[1] - .002) this.p = this.marques[0]; if (this.piste) { const e = this.piste.el; if (e.ended || e.duration - e.currentTime < 1) e.currentTime = 0; this._e = this.p - this.place(); e.play().catch(() => this.pause()); } this.joue = true; this._h = performance.now(); this.auBouger?.(); requestAnimationFrame(() => this.pas()); },
   pas() {
@@ -117,5 +133,5 @@ export const pdf = {
   place() { const e = this.piste.el, [a, b] = this.marques; return a + e.currentTime / e.duration * (b - a); },
   debut() { this.p = this.marques[0]; if (this.piste) { this.piste.el.currentTime = 0; this._e = 0; } this.placer(); },
   pause() { if (this.joue) { this.piste?.el.pause(); this.joue = false; this.auBouger?.(); } },
-  fermer() { this._n = (this._n || 0) + 1; this._ro?.disconnect(); this.joue = false; this.piste?.fermer(); this.piste = null; try { this.doc?.destroy(); } catch {} this.hote?.replaceChildren(); Object.assign(this, { cle: null, hote: null, doc: null, pages: null, pret: false, erreur: '', _larg: 0 }); },
+  fermer() { this._n = (this._n || 0) + 1; this._ro?.disconnect(); if (this.hote) this.hote.onscroll = this.hote.onclick = null; this.joue = false; this.piste?.fermer(); this.piste = null; try { this.doc?.destroy(); } catch {} this.hote?.replaceChildren(); Object.assign(this, { cle: null, hote: null, doc: null, pages: null, pret: false, erreur: '', _larg: 0 }); },
 };

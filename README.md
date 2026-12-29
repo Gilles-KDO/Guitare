@@ -12,6 +12,8 @@ Tout reste sur l'appareil. Le programme, les photos et les liens viennent d'un f
 - `js/tablature.js` : tablatures Guitar Pro et PDF ; `vendor/` : alphaTab (MPL-2.0, police Bravura OFL, sons GeneralUser GS) et pdf.js (Apache-2.0), avec leurs licences. Le logo alphaTab affiché dans la partition doit rester visible.
 - `js/base.js` : stockage et dessin de l'écran
 
+Couleurs des boutons : rouge pour lancer, crème pour le choix en cours, vert pour la vitesse, bleu pour les passages. « Je joue avec » (piste, guitare du fichier, vidéo du cours, silence) est partagé entre un bloc et sa tablature. À la fin d'un bloc, rien ne se coupe : le temps en plus est compté.
+
 Le mode essai travaille dans un espace de stockage séparé (`guitare.essai.*`) : il ne modifie jamais le vrai suivi.
 
 Essai local : `python3 -m http.server` puis http://localhost:8000. Tests : `npm test`.

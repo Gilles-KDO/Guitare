@@ -52,7 +52,7 @@ html{--larg:100vw}html.split{--larg:var(--gauche,50vw)}
 nav button.fin{margin-left:auto}
 button:disabled{opacity:.45;cursor:default}button.lien{background:none;border:0;text-decoration:underline;text-underline-offset:3px;padding:10px 4px;color:var(--soft)}
 input:not([type=range],[type=checkbox],[type=file]),select{width:100%;min-height:44px;background:#0f0d0d;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px 12px;font:16px/1.4 Barlow,system-ui,sans-serif}
-input.court,select.court{width:auto;max-width:130px}input[type=checkbox]{width:22px;height:22px;accent-color:var(--red);margin:0 8px 0 0;vertical-align:-5px}
+input.court,select.court{width:auto;max-width:130px}input[type=checkbox]{width:22px;height:22px;accent-color:var(--cream);margin:0 8px 0 0;vertical-align:-5px}
 label.f{display:block;margin:12px 0}label.f>span{display:block;margin-bottom:6px}label.c{display:flex;align-items:center;min-height:44px}
 .beats button{flex:1;min-height:44px;padding:0;background:#332a29;color:var(--soft);font-size:14px}.beats button.fort{border-color:var(--cream);color:var(--cream)}.beats button.muet{opacity:.4}.beats button.on{background:var(--red);border-color:var(--red);color:#fff}
 .neck b{position:absolute;z-index:1;top:0;bottom:0;width:4px;background:#fff;margin-left:-2px;box-shadow:0 0 0 2px #0008}
@@ -125,3 +125,14 @@ nav[hidden]{display:none}
 .rep li{align-items:center;flex-wrap:wrap;gap:8px 16px;padding:6px 0}.rep .titre{flex:1 1 230px;text-align:left;color:var(--ink);display:block;text-decoration:none}.rep .titre b{font-size:18px;margin-right:10px}.jauge{flex:0 1 210px}.jauge .bar{display:block;height:8px;margin-top:3px}
 .courbe{display:block;width:100%;margin-top:8px}.courbe text{font:13px Barlow,sans-serif;fill:var(--soft)}.courbe .gr{stroke:var(--line);stroke-width:1}.courbe .but{stroke:var(--soft);stroke-width:1.5;stroke-dasharray:5 5}.courbe .li{fill:none;stroke:var(--cream);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.pt rect{fill:transparent}.pt path{stroke:var(--soft);stroke-width:1;opacity:0}.pt circle{fill:var(--cream);stroke:var(--pan);stroke-width:2;opacity:0}.pt text{opacity:0;fill:var(--ink);font-weight:600;paint-order:stroke;stroke:var(--pan);stroke-width:4px}.pt.der text,.pt.der circle,.pt:hover :is(path,circle,text){opacity:1}.pt.der .jr{opacity:0}.pt:hover .jr{opacity:1}.courbe:has(.pt:not(.der):hover) .der text{opacity:0}
 .tpm{display:grid;grid-template-columns:minmax(0,auto) 1fr auto;gap:4px 12px;align-items:center}.tpm button{justify-content:flex-start;text-align:left;color:var(--ink);padding:2px 0;min-height:30px}.tpm i{height:10px}.tpm b{display:block;height:100%;background:var(--cream);border-radius:0 4px 4px 0}
+
+/* ---- Couleurs par fonction : rouge pour lancer, crème pour le choix en cours, vert pour la vitesse, bleu pour les passages ---- */
+button[aria-pressed=true]{background:var(--cream);border-color:var(--cream);color:#1a0c0c}
+button.v{background:#1c3d2c;border-color:#4c8a68}button.bl{background:#1a3049;border-color:#4d7fae}button.v:hover,button.bl:hover{border-color:var(--ink)}
+.crem{color:var(--cream)}.go.petit{min-height:40px;font-size:17px;padding:0 16px}.play .go.petit{min-height:40px;font-size:17px;padding:0 16px}
+.seg{gap:6px;margin-bottom:10px}.seg>.s{margin-right:4px}.tabh .seg{margin:0}.menu2{background:var(--pan);border-radius:8px;padding:6px 12px;gap:6px 16px}.menu2 .nomp{width:190px;min-height:36px;padding:4px 10px}.finb{margin-top:10px}.tabh .finb{margin:0}.tabh label.c{min-height:36px}
+.etroit{max-width:680px;margin-top:14px}.jeuplein #feuille{padding-top:150px}nav .lien{color:var(--soft)}
+.go.doux{background:#221d1d;border:1px solid var(--line)}.play .pan .bpm{font-size:42px;min-width:58px}.play .pan .row{gap:7px}.play .pan .row .go{padding:0 18px!important}
+.reglage{padding:8px 12px;margin-top:10px;border-color:var(--line)}.reglage input.court{width:88px;min-height:38px;padding:5px 10px}.reglage button{min-height:38px;padding:6px 10px}.menu2 label{display:flex;align-items:center;gap:8px}.menu2 label.c{gap:0}
+html.split .tabn{display:none}
+@media(max-width:1000px){.tabn{display:none}}
