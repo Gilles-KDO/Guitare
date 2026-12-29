@@ -109,3 +109,12 @@ fieldset{margin-bottom:12px}legend{font-size:17px;margin-bottom:6px}legend+.row{
 .zone[hidden]{display:none}
 label[for=tete]{display:block}
 #avis{pointer-events:none}
+
+/* ---- Tablature : toute la fenêtre, page blanche et commandes en haut ---- */
+.tabu body{height:100dvh;overflow:hidden;display:flex;flex-direction:column}.tabu main{flex:1;display:flex;padding:0;max-width:none;width:100%;margin:0;min-height:0}.tabu main>div{flex:1;display:flex;flex-direction:column;min-height:0}
+.tabh{padding:8px 16px;display:grid;gap:8px;border-bottom:1px solid var(--line)}.tabh p{margin:0}.tabn{font-size:18px;margin-right:6px}.pousse{flex:1}.tabh button,.tabh select.court{min-height:38px;padding:6px 12px}.tabh .go{font-size:17px;padding:0 20px;width:auto}
+.tmin{font-size:34px;font-variant-numeric:tabular-nums}.tabh .bpm{font-size:34px;min-width:52px}select.court.large{max-width:230px}
+#feuille{flex:1;overflow:auto;background:#fff;color:#111;min-height:0;outline:0}#feuille .attente{padding:24px;color:#444}#feuille[data-genre=pdf]{background:#55504e}
+.pages{position:relative;width:max-content;margin:12px auto}.pages canvas{display:block;background:#fff;margin-bottom:10px}.pages .repere{position:absolute;left:-10px;right:-10px;height:0;border-top:3px solid var(--red);opacity:.55;pointer-events:none}
+.at-cursor-bar{background:#c3172a;opacity:.1}.at-cursor-beat{background:#c3172a;width:3px;opacity:.9}.at-selection div{background:#c3172a;opacity:0}.choisi .at-selection div{opacity:.14}.at-highlight *{fill:#c3172a;stroke:#c3172a}
+nav[hidden]{display:none}

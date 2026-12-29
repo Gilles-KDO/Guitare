@@ -1,6 +1,6 @@
 /* Dossier de fichiers de l'utilisateur : lecture seule, jamais envoyé ailleurs. */
 import { idb } from './base.js';
-const MOTIF = /^([A-Z]+_?[A-Z]?\d{3})\s*-\s*(.+?)(?:\s*-\s*(\d+)\s*bpm)?(?:\s*\(\d+\))?\.(mp3|m4a|wav|pdf|gpx?|gp5)$/i;
+const MOTIF = /^([A-Z]+_?[A-Z]?\d{3})\s*-\s*(.+?)(?:\s*-\s*(\d+)\s*bpm)?(?:\s*\(\d+\))?\.(mp3|m4a|wav|pdf|gpx?|gp[3457])$/i;
 export const normal = n => n.normalize('NFC').replace(/\s*\(\d+\)(?=\.\w+$)/, '').replace(/[’`]/g, "'").toLowerCase().trim();
 /* « PEL_C109 - Titre - 72bpm.mp3 » donne le code, le titre et le tempo. */
 export function analyser(nom) {
@@ -31,6 +31,8 @@ export const dossier = {
   },
   /* Safari et Firefox : fichiers choisis à la main, à refaire à chaque ouverture. */
   recevoir(files) { this.liste = [...files].filter(f => !f.name.startsWith('.')).map(f => ({ ...analyser(f.name), f })); this.nom = files[0]?.webkitRelativePath?.split('/')[0] || 'ta sélection'; this.etat = this.liste.length ? 'ok' : 'aucun'; },
+  /* Tablatures, PDF et fiches d'une leçon, reconnus par le code au début du nom ou rattachés à la main. */
+  docs(code, noms = []) { return this.liste.filter(x => /^(pdf|gp\w?)$/.test(x.ext) && (code && x.code === code || noms.includes(x.nom))); },
   pistes() { return this.liste.filter(x => /^(mp3|m4a|wav)$/.test(x.ext)); },
   /* p = {f: nom attendu, bpm}. L'association faite à la main passe avant. */
   trouver(p, assoc = {}) { const n = normal(assoc[p.f] || p.f); return this.liste.find(x => normal(x.nom) === n) || null; },

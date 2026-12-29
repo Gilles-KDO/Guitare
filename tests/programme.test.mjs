@@ -28,3 +28,7 @@ test('passages changés pendant un essai', () => {
   const v = { boucles: [{ id: 1, a: 0, b: 5, nom: 'x' }, { id: 2, a: 0, b: 5, nom: 'y' }] }, e = { boucles: [{ id: 1, a: 0, b: 6, nom: 'x' }, { id: 2, a: 0, b: 5, nom: 'y', vit: .5 }, { id: 3, a: 0, b: 1, nom: 'z' }] };
   assert.deepEqual(G.passagesChanges(e, v).map(b => b.id), [1, 3]);
 });
+test('parties d’un fichier Guitar Pro', async () => {
+  const { parties, choisirPartie } = await import('../js/tablature.js'), l = parties([['Accords'], ['Rythmique 1ère Partie'], [''], ['Rythmique 2ème Partie'], ['DCV'], ['Jam Along'], ['Couplet'], ['']].map(([nom], i) => ({ i, nom })));
+  assert.deepEqual(l.map(s => [s.de, s.a]), [[0, 0], [1, 2], [3, 3], [5, 7], [6, 7]]); assert.equal(choisirPartie(l, 'jam'), 3); assert.equal(choisirPartie(l, 'lecon', 'Rythmique, partie 2'), 2); assert.equal(choisirPartie(l, 'lecon', 'Introduction'), 0); assert.equal(choisirPartie(l, 'lecon', 'Jam along'), 3);
+});

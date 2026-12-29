@@ -138,4 +138,4 @@ export function alleger(P) {
 }
 /* Passages ajustés ou créés pendant un essai, à proposer en sortant. */
 export const passagesChanges = (essai, vrai) => essai.boucles.filter(b => { const v = vrai.boucles.find(y => y.id === b.id); return !v || v.a !== b.a || v.b !== b.b || v.nom !== b.nom; });
-export const etatNeuf = () => ({ items: {}, dep: {}, decal: 0, tempos: {}, notes: {}, parties: {}, assoc: {}, chansons: {}, boucles: [], extras: [], bilansVus: {}, sansQuestions: false, auto: false });
+export const etatNeuf = () => ({ items: {}, dep: {}, decal: 0, tempos: {}, notes: {}, parties: {}, assoc: {}, chansons: {}, tabs: {}, docs: {}, boucles: [], extras: [], bilansVus: {}, sansQuestions: false, auto: false });
