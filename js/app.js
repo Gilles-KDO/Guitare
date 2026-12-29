@@ -11,8 +11,8 @@ const REG = { metro: { temps: 4, sub: 1, accents: [2, 1, 1, 1], vol: .8, decompt
 let P = lire('programme', null), E = { ...G.etatNeuf(), ...lire('etat', {}) }, J = lire('journal', []), R = lire('seance', null), S = { ...REG, ...lire('reglages', {}) }, photos = {};
 let vue = 'seance', choix = null, confirme = null, hist = [], msg = '', bSem = null, bouclier = null, ajuste = false, supprime = null, erreur = '', fen = null, besoin = {}, compte = null, voir = null;
 const ouverts = new Set(), temp = {};
-let plein = false, onglet = false;
-function garder() { const ok = [ecrire('etat', E), ecrire('journal', J), ecrire('seance', R), ecrire('reglages', S)].every(Boolean); if (!ok && !plein) avis('Le navigateur refuse d’enregistrer. Télécharge une sauvegarde dans Réglages.'); plein = !ok; }
+let plein = false, onglet = false, parti = false;
+function garder() { if (parti) return; const ok = [ecrire('etat', E), ecrire('journal', J), ecrire('seance', R), ecrire('reglages', S)].every(Boolean); if (!ok && !plein) avis('Le navigateur refuse d’enregistrer. Télécharge une sauvegarde dans Réglages.'); plein = !ok; }
 const auj = () => G.jour();
 let tAvis; function avis(t) { $('#avis').textContent = t; clearTimeout(tAvis); tAvis = setTimeout(() => $('#avis').textContent = '', 6000); }
 const element = id => { for (const t of P.parcours) { const x = t.items.find(y => y.id === id); if (x) return { ...x, parcours: t.id }; } return P.chansons.find(x => x.id === id) || null; };
@@ -30,10 +30,13 @@ const photo = k => S.photos && photos[k];
 const PLACE = { programme: '50% 42%', repertoire: '50% 50%', boucles: '50% 44%', bilan: '50% 46%' };
 const bandeau = (t, k) => photo(k) ? `<header class="ban"><h1>${t}</h1><img src="${photo(k)}" alt="" style="object-position:${PLACE[k]}"></header>` : `<h1 style="margin-top:28px">${t}</h1>`;
 const CHOIX = () => `<div class="row"><span class="s">Entre les blocs :</span>${press('auto', [[0, 'M’attendre'], [1, 'Enchaîner']], E.auto ? 1 : 0)}</div>`;
+/* Seule une fenêtre à part (appli installée ou détachée) peut être déplacée et redimensionnée par la page. */
+const proprefen = () => matchMedia('(display-mode: standalone)').matches || window.name === 'guitare-appli';
+const FENETRE = () => `<p class="s">Pour avoir l’appli et la leçon côte à côte, l’appli doit avoir sa propre fenêtre.</p><div class="row">${invite ? btn('installer', 'Installer l’appli') : ''}${btn('detacher', 'Ouvrir l’appli dans sa fenêtre')}</div>`;
 /* En plein écran, Chrome ne peut ouvrir que des onglets : on propose alors sa vue fractionnée. */
 const pleinEcran = matchMedia('(display-mode: fullscreen)');
 const SEULONGLET = u => `<a class="b go" href="${esc(lien(u))}" target="_blank" rel="noopener" style="width:100%;font-size:18px;padding:0 16px">Ouvrir la leçon ↗</a><p class="s"><b>Chrome est en plein écran : la leçon s’ouvrira dans un onglet.</b> Quitte le plein écran (Ctrl + Cmd + F sur Mac) et elle se placera toute seule à droite.</p><p class="s">Pour rester en plein écran, fais un clic droit sur ce bouton et choisis l’ouverture en vue fractionnée.</p>`;
-const lecon = (x, t = 'Ouvrir la leçon à droite', c = 'go') => lien(x?.url) ? innerWidth > 640 && (pleinEcran.matches || onglet) ? SEULONGLET(x.url) : `<button data-a="ouvrir" data-x="${esc(x.url)}" class="${c}" style="width:100%;font-size:18px;padding:0 16px">${fen === x.url ? 'Rouvrir la leçon à droite' : t}</button>${fen === x.url ? btn('fermer', 'Fermer la leçon', { style: 'width:100%;margin-top:8px' }) : ''}` : '';
+const lecon = (x, t = 'Ouvrir la leçon à droite', c = 'go') => lien(x?.url) ? screen.availWidth > 820 && (pleinEcran.matches || onglet) ? SEULONGLET(x.url) : `<button data-a="ouvrir" data-x="${esc(x.url)}" class="${c}" style="width:100%;font-size:18px;padding:0 16px">${fen === x.url ? 'Rouvrir la leçon à droite' : t}</button>${fen === x.url ? btn('fermer', 'Fermer la leçon', { style: 'width:100%;margin-top:8px' }) : ''}${proprefen() || screen.availWidth < 821 ? '' : `<div style="margin-top:10px">${FENETRE()}</div>`}` : '';
 const noteBloc = k => `<label class="f"><span>Où j’en suis</span><textarea id="n-${esc(k)}" data-note="${esc(k)}" placeholder="Pour t’en souvenir la prochaine fois">${esc(E.notes[k])}</textarea></label>`;
 
 /* Dossier de fichiers : demandé une seule fois, puis relu à chaque ouverture. */
@@ -103,7 +106,7 @@ const V = {
     const mal = J.some(x => x.jour === j && x.confort === 2);
     return `<section class="hero${photo('accueil') ? ' ph' : ''}">${photo('accueil') ? `<img src="${photo('accueil')}" alt="">` : GUITARE}<small>${esc(G.joli(j).replace(/^./, c => c.toUpperCase()))}${avant ? '' : ', semaine ' + w}</small><h1>${avant && !R ? 'Départ le ' + esc(G.court(P.debut)) : fait && !R ? 'C’est fait' : esc(s.nom)}</h1><p style="max-width:34ch">${avant ? 'Première séance : ' + esc(s.nom) + ', ' + min(tot) + '.' : fait ? 'Prochaine séance : ' + esc(s.nom) + ', ' + min(tot) + '.' : min(tot) + ', avec ' + esc(bl.filter(x => !['echauffement', 'pause', 'bilan'].includes(x.type)).slice(0, 2).map(x => x.t).join(' et ')) + '.'}</p>
     ${R ? `<button class="go" data-a="reprendre">▶ Reprendre la séance</button><p>${esc(R.nom)}, ${fini() ? 'il reste le bilan' : 'bloc ' + (R.i + 1) + ' (' + esc(bloc().t) + '), il reste ' + mmss(reste())}. ${btn('jeter', confirme === 'jeter' ? 'Oui, ne rien garder' : 'Abandonner', { style: 'margin-left:6px' })}</p>` : `<button class="go" data-a="go" data-x="${esc(id)}">▶ ${avant ? 'Essayer' : fait ? 'Jouer la suivante' : 'Jouer'}</button>`}${CHOIX()}${rep ? `<p class="s" style="max-width:34ch">À reprendre : ${esc(rep)}</p>` : ''}</section>
-    ${mal ? '<div class="pan alerte"><b>Tu as noté une gêne nette aujourd’hui</b><p>Laisse reposer jusqu’à demain. Si elle dure ou augmente, parles-en à un médecin ou à un kiné.</p></div>' : ''}${prevenir()}
+    ${mal ? '<div class="pan alerte"><b>Tu as noté une gêne nette aujourd’hui</b><p>Laisse reposer jusqu’à demain. Si elle dure ou augmente, parles-en à un médecin ou à un kiné.</p></div>' : ''}${invite && !proprefen() ? `<div class="pan"><b>Installe Guitare comme une appli</b><p>Elle aura son icône et sa propre fenêtre, qui se range à côté de la leçon. Ton programme et ton journal y seront déjà.</p><div class="row">${btn('installer', 'Installer l’appli')}</div></div>` : ''}${prevenir()}
     <div class="g2"><div><h2>Au programme</h2><ol>${bl.map(x => `<li><span>${esc(x.t)}</span><span class="s">${min(x.min)}</span></li>`).join('')}</ol>${b.txt ? `<p class="s">${esc(b.txt)}${ph.rythme ? ' ' + esc(ph.rythme) : ''}</p>` : ''}</div>
     <div><h2>Cette semaine</h2><div class="pan"><span class="num big">${pluriel(nj, 'jour')} sur ${ph.jours}</span><div class="bar"><i style="width:${Math.min(100, nj / ph.jours * 100)}%"></i></div><p class="s">${sem.length ? min(sem.reduce((a, x) => a + x.min, 0)) + ' jouées, ' + pluriel(sem.length, 'séance') + '.' : avant ? 'Le programme commence ' + esc(G.joli(P.debut)) + '.' : 'Rien de joué pour l’instant.'}</p></div>
     ${co ? `<h2>${esc(co.nom)}</h2><div class="pan"><p>${cfait ? 'C’est fait.' : esc(co.blocs[0].t) + ', ' + min(co.blocs[0].min) + '.'}</p>${cfait || R ? '' : btn('go', 'Lancer', { x: ph.aCote })}</div>` : ''}
@@ -166,7 +169,7 @@ const V = {
     <h2>Sauvegarde</h2><div class="pan"><p>Tes séances, réglages et boucles restent dans ce navigateur. Garde une copie de temps en temps, ou pour passer sur un autre appareil.${S.sauve ? ' Dernière copie : ' + esc(G.court(S.sauve)) + '.' : ''}</p><div class="row">${btn('sauver', 'Télécharger une sauvegarde')}</div></div></div>
     <div><h2>Programme</h2><div class="pan"><b>${esc(P.nom)}</b><p>Pour le trimestre suivant ou pour reprendre une sauvegarde, ouvre le fichier ici. Un nouveau programme garde ton journal.</p><label class="f"><span>Ouvrir un programme ou une sauvegarde</span><input type="file" id="ouvre" accept=".json,application/json"></label>${erreur ? `<p role="alert">${esc(erreur)}</p>` : ''}${voir ? `<p><b>Cette sauvegarde remplacera tout ce qui est ici</b> : ${pluriel(voir.journal.length, 'séance')} au journal, contre ${J.length} maintenant.</p><div class="row">${btn('remplacer', 'Oui, remplacer')}${btn('garderIci', 'Non')}</div>` : ''}</div>
     <h2>Son et affichage</h2><div class="pan"><div class="row">${btn('essai', 'Tester le son')}</div><p class="s">Tu dois entendre quatre coups. Sinon, vérifie la sortie son de l’appareil : ampli ou casque.</p>${Object.keys(photos).length ? `<label class="c"><input type="checkbox" data-reg="photos" ${S.photos ? 'checked' : ''}>Afficher mes photos</label>` : ''}${P.suivi ? `<label class="c"><input type="checkbox" data-reg="questions" ${E.sansQuestions ? '' : 'checked'}>Questions sur le confort et les barrés</label>` : ''}</div>
-    <h2>Raccourcis</h2><p class="s">Pendant la séance. Espace : démarrer ou mettre en pause. Flèches : bloc précédent ou suivant. M : métronome. + et − : tempo.</p></div></div>`;
+    ${proprefen() || screen.availWidth < 821 ? '' : `<h2>Fenêtre de l’appli</h2><div class="pan">${FENETRE()}</div>`}<h2>Raccourcis</h2><p class="s">Pendant la séance. Espace : démarrer ou mettre en pause. Flèches : bloc précédent ou suivant. M : métronome. + et − : tempo.</p></div></div>`;
   },
 };
 const manche = () => { const l = R.blocs.filter(b => b.type !== 'bilan'); return `<div class="neck" aria-hidden="true">${l.map((x, i) => `<i class="${i < R.i ? 'ok' : i === R.i ? 'on' : ''}" style="flex:${x.min}"></i>`).join('')}<b id="tete-m" data-fige></b></div>`; };
@@ -236,6 +239,7 @@ function resume() {
 
 /* ---------- Dessin ---------- */
 function rendre(haut) {
+  if (parti) return;
   const page = !P ? 'accueil' : R && vue === 'jeu' ? 'jeu' : vue === 'jeu' ? 'seance' : vue; besoin = {};
   dessiner($('#nav'), !P ? '' : (page === 'seance' ? '' : '<button class="menu" data-cle="menu" data-v="seance">← Menu</button>') + (page === 'jeu' ? `<span class="s" data-cle="titre">${esc(R.nom)}, ${fini() ? 'bilan' : 'bloc ' + (R.i + 1) + ' sur ' + R.blocs.length}</span>` : NAV.map(([k, t]) => `<button data-cle="${k}" data-v="${k}" ${page === k ? 'aria-current="page"' : ''}>${t}</button>`).join('')));
   $('#nav').hidden = !P;
@@ -285,7 +289,7 @@ function poser(i) {
 }
 function partir() { R.fin = Date.now() + R.reste; R.entame = true; }
 function battre() {
-  if (!R || fini() || !$('#t')) return;
+  if (parti || !R || fini() || !$('#t')) return;
   const b = bloc(), r = reste() * 1000;
   if (R.fin && r <= 0) { compter(); carillon(); poser(R.i + 1); return; }
   const e = Math.max(0, R.total - r) / 1000;
@@ -307,21 +311,38 @@ async function eveil(on) { try { if (on) verrou = await navigator.wakeLock.reque
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (R?.fin) eveil(true); battre(); } });
 
 /* Leçon dans une fenêtre à droite, l'appli se range à gauche. */
-let fenetre = null;
+let fenetre = null, avantTaille = null, guet = null;
 function ouvrirLecon(u) {
   u = lien(u); if (!u) return;
-  if (innerWidth < 821) { window.open(u, '_blank', 'noopener'); return; }
+  if (screen.availWidth < 821) { window.open(u, '_blank', 'noopener'); return; }
   const sc = window.screen, l = Math.floor(sc.availWidth / 2), g = (sc.availLeft || 0) + l;
   fenetre = window.open(u, 'lecon', `popup=yes,left=${g},top=${sc.availTop || 0},width=${l},height=${sc.availHeight}`);
   if (!fenetre) { avis('Le navigateur a bloqué la fenêtre. Autorise les fenêtres pop-up pour cette page, puis réessaie.'); return; }
-  fen = u; ranger();
+  fen = u;
+  if (proprefen()) { avantTaille ??= [screenX, screenY, outerWidth, outerHeight]; placer([sc.availLeft || 0, sc.availTop || 0, l, sc.availHeight]); }
+  ranger(); guetter();
   /* Si cette page est cachée juste après, c'est qu'un onglet s'est ouvert à la place de la fenêtre. */
   setTimeout(() => { if (document.hidden) { onglet = true; fen = fenetre = null; ranger(); rendre(); } }, 700);
 }
+const placer = ([x, y, w, h]) => { try { moveTo(x, y); resizeTo(w, h); moveTo(x, y); } catch {} };
+/* Leçon fermée à la main : l'appli reprend sa place. Certains sites cachent leur état, on ne s'y fie alors pas. */
+function guetter() { clearInterval(guet); const f = fenetre; setTimeout(() => { if (f !== fenetre || f.closed) return; guet = setInterval(() => { if (f.closed) { clearInterval(guet); if (f === fenetre) { fermerLecon(); rendre(); } } }, 1000); }, 3000); }
 function ranger() { const g = (screen.availLeft || 0) + Math.floor(screen.availWidth / 2) - window.screenX, s = !!fen && g > 340 && g < innerWidth; document.documentElement.classList.toggle('split', s); document.documentElement.style.setProperty('--gauche', g + 'px'); }
-function fermerLecon() { try { fenetre?.close(); } catch {} fenetre = fen = null; ranger(); }
+function fermerLecon() { try { fenetre?.close(); } catch {} fenetre = fen = null; clearInterval(guet); if (avantTaille) { placer(avantTaille); avantTaille = null; } ranger(); }
 addEventListener('resize', ranger);
 pleinEcran.addEventListener('change', () => { onglet = false; if (P) rendre(); });
+
+/* ---------- Fenêtre à part ---------- */
+let invite = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); invite = e; if (P && !parti) rendre(); });
+addEventListener('appinstalled', () => { invite = null; if (P && !parti) rendre(); });
+/* Une seule fenêtre travaille à la fois : la dernière ouverte prend la main, sinon elles s'écraseraient. */
+const canal = 'BroadcastChannel' in window ? new BroadcastChannel('guitare') : null, moi = Math.random();
+canal?.addEventListener('message', e => { if (e.data !== moi && !parti) ceder(); });
+function ceder() {
+  if (R?.fin) A.pause(); garder(); metro.arreter(); stopCompte(); audio.fermer(); video.fermer(); fermerLecon(); eveil(false); parti = true;
+  dessiner($('#nav'), ''); $('#nav').hidden = true; dessiner($('#app'), '<div data-cle="parti"><h1 style="margin-top:28px">L’appli est ouverte dans une autre fenêtre</h1><p>Tout y est, à l’endroit où tu en étais. Tu peux fermer cet onglet.</p><button data-a="revenir">Revenir ici</button></div>');
+}
 
 /* ---------- Fichiers : programme et sauvegarde ---------- */
 async function ouvrirFichier(f) {
@@ -359,6 +380,9 @@ const A = {
   jeter() { if (confirme !== 'jeter') { confirme = 'jeter'; return; } A.jeter1(); }, jeter1() { metro.arreter(); fermerLecon(); eveil(false); R = null; vue = 'seance'; },
   mode(x) { R.mode = +x; ajuste = false; }, passage(x) { R.passage = x; }, jam(x) { R.jam = +x; if (R.jam) fermerLecon(); }, chanson(x) { R.chanson = x; },
   niv(x, k) { R.rep.niv[k] = +x; }, rep(x, k) { R.rep[k] = +x; }, resiste(x) { const r = R.rep.r, i = r.indexOf(+x); i < 0 ? r.push(+x) : r.splice(i, 1); },
+  revenir: () => location.reload(),
+  async installer() { const i = invite; invite = null; i.prompt(); if ((await i.userChoice).outcome === 'accepted') avis('Appli installée. Ouvre-la désormais avec son icône.'); },
+  detacher() { if (R?.fin) A.pause(); garder(); const c = screen, f = window.open(location.pathname + '?fenetre', 'guitare-appli', `popup=yes,left=${c.availLeft || 0},top=${c.availTop || 0},width=${c.availWidth},height=${c.availHeight}`); if (!f) avis('Le navigateur a bloqué la fenêtre. Autorise les fenêtres pop-up pour cette page, puis réessaie.'); },
   ouvrir: x => ouvrirLecon(x), fermer: () => fermerLecon(),
   questions() { E.sansQuestions = !E.sansQuestions; if (E.sansQuestions) avis('Questions retirées. Tu peux les remettre dans Réglages.'); },
   enreg() {
@@ -430,6 +454,7 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- Ouverture ---------- */
+canal?.postMessage(moi);
 if (R && P) { if (R.fin) { R.reste = Math.max(0, R.fin - Date.now()); R.base = Math.min(R.base, R.reste + 10000); if (!R.reste) R.reste = R.base = 1000; R.fin = null; } } else R = null;
 if (P) {
   if (G.normaliser(P, E, auj())) garder();
@@ -439,3 +464,4 @@ if (P) {
 rendre();
 idb.lire('photos').then(p => { if (p) { photos = p; rendre(); } });
 dossier.retrouver().then(() => { if (P) rendre(); });
+if (R && location.search === '?fenetre') { vue = 'jeu'; rendre(); }

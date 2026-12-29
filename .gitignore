@@ -6,3 +6,4 @@ node_modules/
 *.gpx
 *.jpg
 *.png
+!icone-*.png
