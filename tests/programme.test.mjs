@@ -54,3 +54,15 @@ test('séance composée : durée exacte, limites et choix', () => {
   E.boucles = [{ id: 'z', nom: 'Z', x: 'b1' }]; E.extras = ['z']; assert.equal(G.composer(Q, E, [], j, 'c', 10).blocs[1].boucle, 'z');
   assert.equal(G.prochaineFinie(Q, E, [{ jour: '2027-01-05', type: 'm', min: 20, tient: 2 }], '2027-01-05'), true);
 });
+test('leçon de solo plus claire et repos de 30 secondes, sauf si réécrits', () => {
+  const pas = () => [[3, 'Regarde', 'Choisis une seule phrase.'], [12, 'Joue la phrase', 'En boucle, lentement.']], dc = off => ({ type: 'exercice', cle: 'dc', min: 8, serie: { on: 60, off, n: 4 } });
+  const Q = { maj: 1, seances: { a: { blocs: [{ min: 15, pas: pas() }, dc(60)] }, b: { blocs: [{ min: 15, pas: [[3, 'Regarde', 'Le mien.'], pas()[1]] }, dc(45)] } } };
+  assert.ok(G.alleger(Q)); const [x, d] = Q.seances.a.blocs, [y, e] = Q.seances.b.blocs; assert.match(x.pas[0][1], /2 à 4 mesures/); assert.equal(x.pas[1][0], 12); assert.deepEqual([d.serie.off, d.min], [30, 6]); assert.equal(y.pas[0][2], 'Le mien.'); assert.equal(e.serie.off, 45); assert.equal(G.alleger(Q), false);
+});
+test('repos plus court : deux semaines sans gêne, un cran en arrière sinon', () => {
+  const Q = structuredClone(P); Q.seances.q.blocs.push({ t: 'x', type: 'exercice', cle: 'dc', min: 6, serie: { on: 60, off: 30, n: 4 } });
+  const s = (jour, confort = 0) => ({ jour, type: 'q', ts: 1, min: 9, temps: { dc: 4 }, confort }), E = G.etatNeuf(), J = [s('2027-01-04'), s('2027-01-08'), s('2027-01-15')], prop = (l, j) => G.raccourci(Q, E, l, j, 'dc');
+  assert.equal(prop(J, '2027-01-17'), null); assert.equal(prop(J, '2027-01-18'), 1); assert.equal(prop(J.slice(1), '2027-01-25'), null); assert.equal(prop([...J, s('2027-01-16', 1)], '2027-01-18'), null); assert.equal(prop(J.map(x => ({ ...x, confort: undefined })), '2027-01-18'), null);
+  E.repos.dc = { k: 1, depuis: '2027-01-18' }; assert.equal(prop(J, '2027-01-19'), null); const b = () => G.preparer(Q, E, [], '2027-01-19', 'q').at(-1); assert.deepEqual([b().serie.off, b().min], [15, 5]);
+  E.repos.dc.k = 2; assert.deepEqual([b().serie.off, b().min], [0, 4]); assert.ok(G.rallonger(E, '2027-01-20')); assert.equal(E.repos.dc.k, 1); assert.equal(E.repos.dc.depuis, '2027-01-20'); assert.equal(Q.seances.q.blocs.at(-1).serie.off, 30);
+});

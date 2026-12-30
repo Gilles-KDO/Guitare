@@ -1,7 +1,7 @@
 /* Écrans et actions. La logique du programme est dans programme.js, les sons dans son.js. */
 import { $, esc, clone, lien, mmss, pos, lirePos, pluriel, lire, ecrire, choisirEspace, idb, dessiner } from './base.js';
 import * as G from './programme.js';
-import { metro, taper, decompter, carillon, signal, essai, reveiller, note } from './son.js';
+import { metro, taper, decompter, carillon, signal, essai, reveiller } from './son.js';
 import { dossier, analyser, normal } from './fichiers.js';
 import { STYLES } from './batterie.js';
 import { audio, video, idYT, onde } from './lecteurs.js';
@@ -24,6 +24,7 @@ function charger() {
   choisirEspace(ME?.on); P = lire('programme', null); E = { ...G.etatNeuf(), ...lire('etat', {}) }; J = lire('journal', []); R = lire('seance', null); S = { ...clone(REG), ...lire('reglages', {}) }; S.metro = { ...REG.metro, ...S.metro }; S.tab = { ...REG.tab, ...S.tab }; T = null;
   if (P && G.alleger(P)) ecrire('programme', P);
   if (P && G.normaliser(P, E, auj())) garder(); if (P) migrerParties();
+  for (const m of E.perso) if (m.statut === 'cours' && !J.some(e => e.temps?.[m.id])) m.statut = 'neuf';
 }
 const copierVers = (e, o) => ['programme', 'etat', 'journal', 'seance', 'reglages'].map(k => ecrire(k, o[k], e)).every(Boolean);
 /* Avant la date de départ, l'essai est actif d'office. Ce qui existait déjà passe dans l'essai ; le vrai suivi repart à neuf. */
@@ -100,6 +101,7 @@ const aCote = () => !!P.seances[R?.type]?.aCote;
 /* ---------- Petits morceaux d'écran ---------- */
 const btn = (a, t, x = {}) => `<button data-a="${a}"${Object.entries(x).map(([k, v]) => v === false || v == null ? '' : k === 'on' ? ` aria-pressed="${!!v}"` : k === 'c' ? ` class="${v}"` : k === 'off' ? ' disabled' : ` ${/^aria|^style|^title/.test(k) ? k : 'data-' + k}="${esc(v)}"`).join('')}>${t}</button>`;
 const press = (a, l, val, extra = {}) => l.map(([v, t]) => `<button data-a="${a}" data-x="${esc(v)}"${Object.entries(extra).map(([k, z]) => ` data-${k}="${esc(z)}"`).join('')} aria-pressed="${v === val}">${t}</button>`).join('');
+const etape = m => m < .95 ? Math.round(m * 60) + ' s' : min(Math.round(m * 2) / 2);
 const min = m => String(Math.round(m * 10) / 10).replace('.', ',') + ' min';
 const photo = k => S.photos && photos[k];
 const PLACE = { programme: '50% 42%', repertoire: '50% 50%', bilan: '50% 46%' };
@@ -129,11 +131,12 @@ function RELIER(m, x) {
   const mis = [...E.docs[id] || [], ...(E.perso.find(y => y.id === id)?.pistes || []).map(p => p.f).filter(f => x.code === '' || !analyser(f).code)];
   return `<div class="relier">${l.length ? `<select class="court large" data-relier="${esc(id)}" aria-label="Fichier à ajouter"><option value="">Choisir dans « ${esc(dossier.nom)} »</option>${op(a)}${b.length ? `<optgroup label="Déjà dans un autre morceau">${op(b)}</optgroup>` : ''}</select>` : '<p class="s">Tous les fichiers du dossier sont déjà ici.</p>'}${mis.map(n => `<div class="row"><span class="nom s">${esc(n)}</span>${btn('delier', 'Retirer', { x: n, k: id })}</div>`).join('')}</div>`;
 }
-const STATUTS = [['cours', 'En cours'], ['acquis', 'Acquis'], ['revoir', 'À revoir']];
+const STATUTS = [['neuf', 'À démarrer'], ['cours', 'En cours'], ['acquis', 'Acquis'], ['revoir', 'À revoir']];
+const statutDe = c => c && (E.chansons[c.id]?.statut || c.statut || 'cours');
 function morceaux(tout) {
   const l = [], pr = P.projet, but = (id, d) => E.buts[id]?.t || d || 0, haut = x => Math.max(0, ...(x.pistes || []).map(p => p.bpm));
   if (pr) { const x = G.actif(P, E, pr.parcours, auj()), ids = P.parcours.find(y => y.id === pr.parcours).items.map(y => y.id); l.push({ id: 'projet', item: x.id, ids, nom: pr.nom, artiste: pr.artiste, s: x.nom, t: Math.max(0, ...ids.map(k => E.tempos[k] || 0)), but: but('projet', pr.max) }); }
-  for (const c of chansons()) l.push({ id: c.id, item: c.id, ids: [c.id], perso: c.perso, nom: c.nom, artiste: c.artiste, st: E.chansons[c.id]?.statut || c.statut || 'cours', t: E.tempos[c.id] || 0, but: but(c.id, c.cible || haut(c)) });
+  for (const c of chansons()) l.push({ id: c.id, item: c.id, ids: [c.id], perso: c.perso, nom: c.nom, artiste: c.artiste, st: statutDe(c), t: E.tempos[c.id] || 0, but: but(c.id, c.cible || haut(c)) });
   for (const t of P.parcours) if (t.id !== pr?.parcours) for (const x of G.etapes(P, E, t.id)) if (x.fait || E.tempos[x.id] ? x.pistes?.length || tout : tout && (x.pistes || x.url)) l.push({ futur: !x.fait && !E.tempos[x.id], id: x.id, item: x.id, ids: [x.id], nom: x.nom, artiste: 'leçon', t: E.tempos[x.id] || 0, but: but(x.id, haut(x)) });
   for (const m of l) { const du = new Set(m.ids.flatMap(k => element(k)?.boucles || [])); const main = entiere(cle(m.id)); m.passages = E.boucles.filter(b => b !== main && !b.tout && (b.part ? b.part === cle(m.id) : du.has(b.id) || m.ids.includes(b.x) || m.ids.includes(b.y))).sort((a, b) => a.part && b.part ? a.a - b.a : 0); }
   return l;
@@ -184,14 +187,16 @@ function lecteur(b, o = {}) {
     return `<div class="pan">${o.titre ? `<b>${esc(o.titre)}</b>` : ''}${yt ? `<div id="yt" class="yt" data-fige style="margin-top:10px"></div>${video.erreur ? `<p role="alert">${esc(video.erreur)} <a href="https://www.youtube.com/watch?v=${esc(b.v)}&t=${Math.floor(b.a)}s" target="_blank" rel="noopener" style="color:inherit">L’ouvrir sur YouTube ↗</a></p>` : ''}`
     : `<label class="s" for="tete"><span id="tpos">0:00</span>. ${etendue(b)}</label><div class="zone"><i id="zab"></i><canvas id="zonde" data-fige width="1000" height="80"></canvas><b id="ztete"></b><input type="range" id="tete" data-r="tete" min="0" max="1000" value="0" aria-label="Position dans la piste"></div>`}
   <div class="row" style="margin-top:10px">${btn('lire', compte ? 'Décompte…' : L.joue ? 'Pause' : '▶ Lire', { c: L.joue || compte ? '' : 'go', style: 'min-height:52px;font-size:18px;padding:0 24px' })}${yt ? `${btn('vitP', '−', { x: -1, c: 'v', 'aria-label': 'Ralentir' })}${NOMBRE(Math.round(b.vit * 100), 100, 'vitP', ' %')}${btn('vitP', '+', { x: 1, c: 'v', 'aria-label': 'Accélérer' })}`
-    : `${btn('tempoP', '−5', { x: -5, c: 'v', 'aria-label': 'Ralentir de 5' })}${b.bpm ? NOMBRE(tempoDe(b), b.bpm, 'tempoP') : NOMBRE(Math.round(b.vit * 100), 100, 'tempoP', ' %')}${btn('tempoP', '+5', { x: 5, c: 'v', 'aria-label': 'Accélérer de 5' })}`}${btn('ajuster', 'Passage ▾', { c: 'bl', 'aria-expanded': ajuste ? 'true' : 'false' })}${o.tab || ''}</div>
-  ${ajuste ? `<div class="reglage" role="group" aria-label="Passage">${[['a', 'Début'], ['b', 'Fin']].map(([k, t]) => `<div class="row" style="margin-top:6px"><b style="width:52px">${t}</b><input class="court" id="ab-${k}" data-ab="${k}" value="${(k === 'b' ? finDe(b) : b.a) == null ? '' : pos(k === 'b' ? finDe(b) : b.a)}" placeholder="fin" aria-label="${t} du passage">${[[-1, '−1 s'], [-.1, '−0,1'], [.1, '+0,1'], [1, '+1 s']].map(([d, u]) => btn('bord', u, { x: d, k, 'aria-label': t + ' ' + u })).join('')}${btn('ici', 'Ici', { k, title: 'Prend la position actuelle' })}</div>`).join('')}
-  <div class="row">${coche('boucler', 'Répéter en boucle', b.boucle !== false)}${yt ? '' : coche('paliers', MONTE, b.paliers, 'Jusqu’à ' + (o.max || b.max || b.bpm)) + `<label class="c"><input type="checkbox" data-reg="decomptePiste" ${S.decomptePiste ? 'checked' : ''}>Décompte</label>`}${btn('debut', 'Au début')}${o.garder ? btn('garderP', 'Garder ce passage', { k: o.garder, c: 'bl', title: 'Enregistre ce passage et ce tempo dans la fiche du morceau' }) : ''}</div>${b.part ? `<div class="row"><b style="width:52px">Nom</b><input class="court nomp" data-nomb="${esc(b.id)}" id="np-${esc(b.id)}" value="${esc(b.nom)}" aria-label="Nom de la partie">${btn('supprB', confirme === b.id ? 'Oui, supprimer' : 'Supprimer', { x: b.id })}</div>` : ''}</div>` : yt ? `<p class="s">${etendue(b)}</p>` : ''}${yt && proprio(b) ? PARTIES(b, proprio(b), o.parts) : ''}</div>`;
+    : `${btn('tempoP', '−5', { x: -5, c: 'v', 'aria-label': 'Ralentir de 5' })}${b.bpm ? NOMBRE(tempoDe(b), b.bpm, 'tempoP') : NOMBRE(Math.round(b.vit * 100), 100, 'tempoP', ' %')}${btn('tempoP', '+5', { x: 5, c: 'v', 'aria-label': 'Accélérer de 5' })}`}${yt && crayon(b) ? '' : btn('ajuster', 'Passage ▾', { c: 'bl', 'aria-expanded': ajuste ? 'true' : 'false' })}${o.tab || ''}</div>
+  ${ajuste ? `<div class="reglage" role="group" aria-label="Passage">${b.part ? `<div class="row"><b style="width:52px">Nom</b><input class="court nomp" data-nomb="${esc(b.id)}" id="np-${esc(b.id)}" value="${esc(b.nom)}" aria-label="Nom de la partie">${btn('supprB', confirme === b.id ? 'Oui, supprimer' : 'Supprimer', { x: b.id })}</div>` : ''}${[['a', 'Début'], ['b', 'Fin']].map(([k, t]) => `<div class="row" style="margin-top:6px"><b style="width:52px">${t}</b><input class="court" id="ab-${k}" data-ab="${k}" value="${(k === 'b' ? finDe(b) : b.a) == null ? '' : pos(k === 'b' ? finDe(b) : b.a)}" placeholder="fin" aria-label="${t} du passage">${[[-1, '−1 s'], [-.1, '−0,1'], [.1, '+0,1'], [1, '+1 s']].map(([d, u]) => btn('bord', u, { x: d, k, 'aria-label': t + ' ' + u })).join('')}${btn('ici', 'Ici', { k, title: 'Prend la position actuelle' })}</div>`).join('')}
+  <div class="row">${coche('boucler', 'Répéter en boucle', b.boucle !== false)}${yt ? '' : coche('paliers', MONTE, b.paliers, 'Jusqu’à ' + (o.max || b.max || b.bpm)) + `<label class="c"><input type="checkbox" data-reg="decomptePiste" ${S.decomptePiste ? 'checked' : ''}>Décompte</label>`}${btn('debut', 'Au début')}${yt && crayon(b) ? btn('ajuster', 'Terminé') : ''}${o.garder ? btn('garderP', 'Garder ce passage', { k: o.garder, c: 'bl', title: 'Enregistre ce passage et ce tempo dans la fiche du morceau' }) : ''}</div></div>` : yt ? `<p class="s">${etendue(b)}</p>` : ''}${yt && proprio(b) ? PARTIES(b, proprio(b), o.parts) : ''}</div>`;
 }
+/* Le crayon n'apparaît que sur la partie choisie ; il remplace le bouton « Passage ». */
+const crayon = b => !!proprio(b) && (!!b.part || duProgramme(b.id));
 /* Les parties de la vidéo, sous le lecteur : un clic lance la partie en boucle. */
 function PARTIES(b, id, l) {
   l ||= [entiere(id), ...partsDe(id)].filter(Boolean); if (partie?.id === id) return `<div class="decoupe"><p><b>Partie à ${pos(partie.a)}.</b> Comment s’appelle-t-elle ?</p><div class="row">${nomsLibres(id).map(n => btn('partieNom', n, { x: n })).join('')}</div><div class="row"><form data-f="partie" class="row"><input class="court nomp" name="n" required placeholder="Un autre nom" autocomplete="off" aria-label="Nom de la partie"><button>OK</button></form>${btn('partieNon', 'Annuler')}</div></div>`;
-  return `<div class="decoupe"><div class="row">${l.length > 1 || l[0] && l[0] !== b ? l.map(y => btn('partie', (y.part || duProgramme(y.id) ? esc(nomPartie(y)) : 'Toute la vidéo') + (y.part ? `<small>${pos(y.a)}</small>` : ''), { x: y.id, on: y === b, title: etendue(y) })).join('') : ''}${btn('partieNeuve', '+ Nouvelle partie ici', { c: 'bl', title: 'Marque le début d’une partie à cet instant de la vidéo' })}</div>${l.length < 2 && !partsDe(id).length ? '<p class="s">Lance la vidéo. Quand l’intro ou le refrain commence, clique : la partie s’arrête toute seule où la suivante commence.</p>' : ''}</div>`;
+  return `<div class="decoupe"><div class="row">${l.length > 1 || b.part || l[0] && l[0] !== b ? l.map(y => btn('partie', (y.part || duProgramme(y.id) ? esc(nomPartie(y)) : 'Toute la vidéo') + (y.part ? `<small>${pos(y.a)}</small>` : ''), { x: y.id, on: y === b, title: etendue(y) }) + (y === b && crayon(b) ? btn('ajuster', '✎', { c: 'crayon', title: 'Modifier cette partie : nom, début, fin', 'aria-label': 'Modifier ' + nomPartie(b) }) : '')).join('') : ''}${btn('partieNeuve', '+ Nouvelle partie ici', { c: 'bl', title: 'Marque le début d’une partie à cet instant de la vidéo' })}</div>${l.length < 2 && !partsDe(id).length ? '<p class="s">Lance la vidéo. Quand l’intro ou le refrain commence, clique : la partie s’arrête toute seule où la suivante commence.</p>' : ''}</div>`;
 }
 /* « One », intro → Intro */
 const nomPartie = b => b.part ? b.nom : (t => t.charAt(0).toUpperCase() + t.slice(1))(b.nom.replace(/^«[^»]*»\s*,\s*/, ''));
@@ -298,10 +303,16 @@ const PASSAGES = l => `<ul>${l.map(y => `<li style="align-items:center"><button 
 const temps = () => R.over ? '+' + mmss(Math.floor((R.extra || 0) / 1000)) : mmss(reste());
 const quelqueChoseJoue = () => !!(audio.joue || compte || metro.marche || video.joue || T && moteur().joue);
 const avecProf = () => { const b = bloc(), x = b?.item && element(b.item); return b?.type === 'lecon' || b?.type === 'jam' && avec(x, 'jam') === 'prof'; };
+/* Avant de démarrer des séries : proposer un repos plus court, ou revenir en arrière. */
+function REPOS(b) {
+  if (!b.cle || !b.serie || R.total - reste() * 1000 > 15e3) return ''; const k = E.repos[b.cle]?.k || 0, p = G.raccourci(P, E, J, auj(), b.cle), dit = i => G.REPOS[i] ? 'un repos de ' + G.REPOS[i] + ' s' : 'en continu, sans repos';
+  return p ? `<div class="row" style="margin-top:12px"><span class="s">Deux semaines sans gêne.</span>${btn('repos', 'Essayer ' + dit(p), { x: p })}</div>` : k ? `<div class="row" style="margin-top:12px">${btn('repos', 'Revenir à ' + dit(k - 1), { x: k - 1, c: 'lien' })}</div>` : '';
+}
 function FINBLOC() {
   const joue = quelqueChoseJoue(), n = R.blocs[R.i + 1], suite = btn('suiv', n?.type === 'bilan' ? 'Passer au bilan' : 'Bloc suivant', { c: joue ? '' : 'go', title: 'Touche N' });
   return `<div class="row finb" role="status"><b class="crem">Bloc terminé.</b>${suite}${joue ? '' : R.dix ? btn('rester', 'Rester ici') + `<span class="s">Suite dans <span id="dix">10</span> s</span>` : bloc().serie ? '' : btn('plus', 'Encore 2 minutes', { x: 2 })}</div>`;
 }
+const finE = x => G.plus(G.debutSemaine(P, x.e), -1), dates = x => `Du ${esc(G.court(G.debutSemaine(P, x.s)))} au ${esc(G.court(finE(x)))}`;
 const NAV = [['seance', 'Séance'], ['programme', 'Programme'], ['repertoire', 'Répertoire'], ['bilan', 'Bilan'], ['reglages', 'Réglages']];
 const V = {
   accueil: () => `<section class="hero">${GUITARE}<h1>Guitare</h1><p style="max-width:34ch">Des séances guidées, un métronome, des boucles et un bilan chaque semaine.</p>
@@ -324,18 +335,18 @@ const V = {
     const b = bloc(), n = R.blocs[R.i + 1], x = b.item && element(b.item), droite = cote(b, x);
     return `${manche()}<div class="play"><div><h1>${esc(b.t)}</h1><p>${esc(b.d)}</p>${R.over ? '' : b.pas || b.serie ? '<div class="phase" id="phase"></div><p id="pas" class="s"></p>' : ''}<div class="num time${R.over ? ' crem' : ''}" id="t" role="timer">${temps()}</div>
     ${R.over ? FINBLOC() : `<div class="row" style="margin-top:14px"><button class="go${R.fin ? ' doux' : ''}" data-a="pause" style="width:auto">${R.fin ? 'Pause' : R.entame ? 'Reprendre' : 'Démarrer'}</button>${b.serie ? '' : (b.type === 'echauffement' ? [1, 2, 5] : [2, 5, 10]).map(m => btn('plus', '+' + m + ' min', { x: m })).join('')}</div>
-    <div class="row" style="margin-top:12px">${btn('suiv', 'Bloc suivant', { title: 'Touche N' })}${n ? `<span class="s">Ensuite : ${esc(n.t)}</span>` : ''}</div>`}${aCote() ? '' : CHOIX()}</div>
+    <div class="row" style="margin-top:12px">${btn('suiv', 'Bloc suivant', { title: 'Touche N' })}${n ? `<span class="s">Ensuite : ${esc(n.t)}</span>` : ''}</div>${REPOS(b)}`}${aCote() ? '' : CHOIX()}</div>
     <div>${droite}</div></div>`;
   },
   programme() {
     const j = auj(), w = G.semaine(P, j), tl = P.parcours.map(t => [t, G.etapes(P, E, t.id)]), N = Math.max(12, ...tl.map(x => x[1].at(-1)?.e || 0)) + 1, mois = []; let av = '';
     for (let i = 0; i < N; i++) { const d = G.versDate(G.debutSemaine(P, i)), m = d.toLocaleDateString('fr-FR', { month: 'long' }); if (m !== av) mois.push([i, m[0].toUpperCase() + m.slice(1)]); av = m; }
     return `${bandeau('Programme', 'programme')}<p>Chaque parcours avance à son rythme. Tu dis où tu en es, et les dates se recalculent toutes seules.</p>
-    <div class="tl"><div><div class="mo">${mois.map(([i, m]) => `<span style="left:${i / N * 100}%">${m}</span>`).join('')}</div>${tl.map(([t, l]) => { const c = l.find(x => !x.fait); return `<b>${esc(t.nom)}</b><div class="tk"><span class="now" style="left:${(w + ((G.versDate(j).getDay() + 6) % 7) / 7) / N * 100}%"></span>${l.filter(x => x.sem).map(x => `<button data-a="etape" data-x="${esc(x.id)}" data-k="${esc(t.id)}" class="${x.fait ? 'ok' : x === c ? 'on' : ''}" style="left:${x.s / N * 100}%;width:${x.sem / N * 100}%" title="${esc(x.nom)}">${esc(x.nom)}</button>`).join('')}</div>`; }).join('')}</div></div>
+    <div class="tl"><div><div class="mo">${mois.map(([i, m]) => `<span style="left:${i / N * 100}%">${m}</span>`).join('')}</div>${tl.map(([t, l]) => { const c = l.find(x => !x.fait); return `<b>${esc(t.nom)}</b><div class="tk"><span class="now" style="left:${(w + ((G.versDate(j).getDay() + 6) % 7) / 7) / N * 100}%"></span>${l.filter(x => x.sem).map(x => `<button data-a="etape" data-x="${esc(x.id)}" data-k="${esc(t.id)}" class="${x.fait ? 'ok' : x === c ? 'on' : ''}" style="left:${x.s / N * 100}%;width:${x.sem / N * 100}%" title="${esc(x.nom)}. ${dates(x)}">${esc(x.nom)}</button>`).join('')}</div>`; }).join('')}</div></div>
     <div class="row" style="margin:8px 0 18px">${btn('sans', 'Semaine sans guitare : tout décaler')}${btn('defaire', 'Annuler', { off: hist.length ? null : 1 })}<span role="status">${esc(msg)}</span></div>
-    <div class="g3">${tl.map(([t, l]) => { const c = l.find(x => !x.fait); return `<div class="pan" id="p-${esc(t.id)}" tabindex="-1"><small>${esc(t.nom)}</small>${c ? `<h2>${esc(c.nom)}</h2><p class="s">${c.s > w ? 'Commence le ' + esc(G.court(G.debutSemaine(P, c.s))) : 'Jusqu’au ' + esc(G.court(G.plus(G.debutSemaine(P, c.e), -1)))}. Parcours terminé le ${esc(G.court(G.plus(G.debutSemaine(P, l.at(-1).e), -1)))}.</p><div class="row">${c.s > w ? btn('avancer', 'Commencer dès maintenant', { x: t.id }) : btn('acquis', 'Acquis, je passe à la suite', { x: t.id }) + btn('encore', 'Pas encore, +1 semaine', { x: t.id })}</div>` : '<h2>Parcours terminé</h2>'}</div>`; }).join('')}</div>
+    <div class="g3">${tl.map(([t, l]) => { const c = l.find(x => !x.fait); return `<div class="pan" id="p-${esc(t.id)}" tabindex="-1"><small>${esc(t.nom)}</small>${c ? `<h2>${esc(c.nom)}</h2><p>${dates(c)}</p><div class="row">${c.s > w ? btn('avancer', 'Commencer dès maintenant', { x: t.id }) : btn('acquis', 'Acquis, je passe à la suite', { x: t.id }) + btn('encore', 'Pas encore, +1 semaine', { x: t.id })}</div>${l.at(-1) === c ? '' : `<p class="s" style="margin-top:10px">Fin de tout le parcours : ${esc(G.court(finE(l.at(-1))))}.</p>`}` : '<h2>Parcours terminé</h2>'}</div>`; }).join('')}</div>
     ${P.suivi && !E.sansQuestions ? '<p class="s" style="margin-top:18px">Si tu vas plus vite, la limite de barrés reste la même : elle augmente avec les semaines, pas avec les leçons.</p>' : ''}
-    <h2>Mes leçons</h2>${tl.filter(([t]) => t.items.some(x => x.url)).map(([t, l]) => `<ul>${l.map(x => `<li id="l-${esc(x.id)}" tabindex="-1" style="align-items:center;flex-wrap:wrap"><span style="flex:1 1 240px"><b class="${x.fait ? 'ok' : ''}">${esc(x.nom)}</b><br><small>${esc(t.nom)}, ${pluriel(x.sem, 'semaine')}${x.parties ? ', ' + (E.parties[x.id]?.length || 0) + ' partie' + (E.parties[x.id]?.length > 1 ? 's' : '') + ' sur ' + x.parties.length : ''}</small></span>${LECON(x.url)}</li>`).join('')}</ul>`).join('')}
+    <h2>Mes leçons</h2>${tl.filter(([t]) => t.items.some(x => x.url)).map(([t, l]) => `<ul>${l.map(x => `<li id="l-${esc(x.id)}" tabindex="-1" style="align-items:center;flex-wrap:wrap"><span style="flex:1 1 240px"><b class="${x.fait ? 'ok' : ''}">${esc(x.nom)}</b><br><small>${esc(t.nom)}, ${x.fait || !x.sem ? 'acquis' : dates(x).replace('D', 'd')}${x.parties ? ', ' + (E.parties[x.id]?.length || 0) + ' partie' + (E.parties[x.id]?.length > 1 ? 's' : '') + ' sur ' + x.parties.length : ''}</small></span>${LECON(x.url)}</li>`).join('')}</ul>`).join('')}
     <h2>Contenu des séances</h2><p class="s">Les mots entre accolades, comme {lecon}, se remplissent tout seuls. Les étapes d’un bloc s’écrivent une par ligne : minutes | titre | consigne.</p>
     ${Object.entries(P.seances).map(([k, s]) => `<details id="d-${esc(k)}" ${ouverts.has('d-' + k) ? 'open' : ''}><summary>${esc(s.nom)}</summary>${s.blocs.map((b, i) => { const at = c => `data-s="${esc(k)}" data-i="${i}" data-c="${c}"`; return `<div class="ed"><input ${at('t')} value="${esc(b.t)}" aria-label="Nom du bloc"><input ${at('min')} type="number" min="0.5" max="90" step="0.5" value="${b.min}" aria-label="Minutes" ${b.serie ? 'disabled' : ''}>${b.type === 'bilan' ? '' : `<textarea ${at('d')} aria-label="Consigne">${esc(b.d)}</textarea>`}${b.pas ? `<textarea ${at('pas')} rows="${b.pas.length + 1}" aria-label="Étapes du bloc">${esc(b.pas.map(q => q.join(' | ')).join('\n'))}</textarea>` : ''}</div>${b.type === 'bilan' || s.aCote ? '' : `<div class="row" style="margin-bottom:18px">${btn('haut', 'Monter', { x: i, k, off: i ? null : 1 })}${btn('oter', 'Retirer', { x: i, k, off: s.blocs.length < 2 ? 1 : null })}</div>`}`; }).join('')}${s.aCote ? '' : btn('ajout', 'Ajouter un bloc', { k })}</details>`).join('')}`;
   },
@@ -397,8 +408,8 @@ const V = {
     return `<h1 style="margin-top:28px">Réglages</h1><div class="g2"><div>
     <h2>Mode essai</h2><div class="pan">${ME?.on ? `<b>Activé${ME.fin ? ' jusqu’au ' + esc(G.court(G.plus(ME.fin, -1))) : ''}</b><p>Tout fonctionne, mais rien ne compte. En sortant, tu retrouves ton vrai suivi comme tu l’as laissé.</p><div class="row">${btn('sortirEssai', 'Sortir de l’essai')}</div>` : `<p>Pour découvrir l’appli ou une nouveauté sans laisser de traces. Tu pars d’une copie de ton suivi, et tu retrouves l’original en sortant.${lire('programme', null, 'essai.') ? ' Un nouvel essai remplace le précédent.' : ''}</p><div class="row">${btn('entrerEssai', 'Commencer un essai')}${lire('programme', null, 'essai.') ? btn('reprendreEssai', 'Reprendre le dernier essai') : ''}</div>`}</div>
     <h2>Dossier de pistes</h2><div class="pan">${dossier.etat === 'ok' ? `<b>« ${esc(dossier.nom)} »</b><p>${pluriel(dossier.pistes().length, 'piste')} trouvée${dossier.pistes().length > 1 ? 's' : ''}. ${manquants().length ? manquants().length + ' manquent pour les séances à venir.' : 'Rien ne manque pour les séances à venir.'}</p><div class="row">${btn('verifier', 'Relire le dossier')}${dossier.possible ? btn('dossier', 'Changer de dossier') : ''}</div>` : DOSSIER()}</div>
-    <h2>Sauvegarde</h2><div class="pan"><p>Tes séances, réglages et boucles restent dans ce navigateur. Garde une copie de temps en temps, ou pour passer sur un autre appareil.${S.sauve ? ' Dernière copie : ' + esc(G.court(S.sauve)) + '.' : ''}${ME?.on ? ' <b>La copie contient ton vrai suivi, pas l’essai.</b>' : ''}</p><div class="row">${btn('sauver', 'Télécharger une sauvegarde')}</div></div></div>
-    <div><h2>Programme</h2><div class="pan"><b>${esc(P.nom)}</b><p>Pour le trimestre suivant ou pour reprendre une sauvegarde, ouvre le fichier ici. Un nouveau programme garde ton journal.</p>${ME?.on ? '<p class="s">Sors d’abord du mode essai pour ouvrir un fichier.</p>' : '<label class="f"><span>Ouvrir un programme ou une sauvegarde</span><input type="file" id="ouvre" accept=".json,application/json"></label>'}${erreur ? `<p role="alert">${esc(erreur)}</p>` : ''}${voir ? `<p><b>Cette sauvegarde remplacera tout ce qui est ici</b> : ${pluriel(voir.journal.length, 'séance')} au journal, contre ${J.length} maintenant.</p><div class="row">${btn('remplacer', 'Oui, remplacer')}${btn('garderIci', 'Non')}</div>` : ''}</div>
+    <h2>Sauvegarde</h2><div class="pan"><p>Tes séances, réglages et boucles restent dans ce navigateur. Garde une copie de temps en temps, ou pour passer sur un autre appareil.${S.sauve ? ' Dernière copie : ' + esc(G.court(S.sauve)) + '.' : ''}${lire('programme', null, 'essai.') ? ' Elle contient ton vrai suivi et ton essai.' : ''}</p><div class="row">${btn('sauver', 'Télécharger une sauvegarde')}</div></div></div>
+    <div><h2>Programme</h2><div class="pan"><b>${esc(P.nom)}</b><p>Pour le trimestre suivant ou pour reprendre une sauvegarde, ouvre le fichier ici. Un nouveau programme garde ton journal.</p><label class="f"><span>${ME?.on ? 'Ouvrir une sauvegarde' : 'Ouvrir un programme ou une sauvegarde'}</span><input type="file" id="ouvre" accept=".json,application/json"></label>${erreur ? `<p role="alert">${esc(erreur)}</p>` : ''}${voir ? `<p><b>Cette sauvegarde remplacera ${voir.essai ? 'ton suivi et ton essai' : 'ton vrai suivi'}</b> : ${pluriel(voir.journal.length, 'séance')} au journal, contre ${lire('journal', [], '').length} maintenant${voir.essai ? (n => n ? `, et ${n} morceau${n > 1 ? 'x ajoutés' : ' ajouté'} dans l’essai` : '')(voir.essai.etat.perso?.length) : ''}.</p><div class="row">${btn('remplacer', 'Oui, remplacer')}${btn('garderIci', 'Non')}</div>` : ''}</div>
     <h2>Son et affichage</h2><div class="pan"><div class="row">${btn('essai', 'Tester le son')}</div><p class="s">Tu dois entendre quatre coups. Sinon, vérifie la sortie son de l’appareil : ampli ou casque.</p>${Object.keys(photos).length ? `<label class="c"><input type="checkbox" data-reg="photos" ${S.photos ? 'checked' : ''}>Afficher mes photos</label>` : ''}${P.suivi ? `<label class="c"><input type="checkbox" data-reg="questions" ${E.sansQuestions ? '' : 'checked'}>Questions sur le confort et les barrés</label>` : ''}</div>
     ${proprefen() || screen.availWidth < 821 ? '' : `<h2>Fenêtre de l’appli</h2><div class="pan">${FENETRE()}</div>`}<h2>Raccourcis</h2><p class="s">Pendant la séance. Espace : le premier appui démarre le bloc, les suivants lancent ou arrêtent la vidéo, la piste ou le métronome. Pour une leçon, le jam avec ${esc(P.prof || 'le prof')} ou une pause, ils arrêtent et relancent le minuteur. Dans une tablature, espace la lance ou l’arrête, et F ouvre le mode jeu. N : bloc suivant. Flèches : bloc précédent ou suivant. M : métronome. + et − : tempo.</p></div></div>`;
   },
@@ -573,13 +584,13 @@ function battre() {
   if (R.over) { depasser(); return; }
   const e = Math.max(0, R.total - r) / 1000;
   if (b.serie) {
-    const s = b.serie, c = s.on + s.off, q = e % c, on = q < s.on, n = Math.floor(e / c) + 1; $('#t').textContent = Math.ceil(on ? s.on - q : c - q);
-    ecrit('#phase', (on ? 'Effort' : 'Repos') + ', série ' + n + ' sur ' + s.n + (on && s.mots?.[n - 1] ? ' : ' + s.mots[n - 1] : ''));
-    const f = n + (on ? 'e' : 'r'); if (R.phase !== f) { if (R.phase && R.fin) { reveiller(); note(on ? 659 : 440, 0, .6, .8); } R.phase = f; }
+    const s = b.serie, c = s.on + s.off, q = e % c, on = q < s.on, n = Math.min(s.n, Math.floor(e / c) + 1), mot = k => s.mots?.[k - 1] ? ' : ' + s.mots[k - 1] : ''; $('#t').textContent = mmss(r / 1000); ecrit('#t2', mmss(r / 1000));
+    ecrit('#phase', on ? 'Effort ' + n + ' sur ' + s.n + mot(n) : 'Repos'); ecrit('#pas', 'Encore ' + Math.ceil(on ? s.on - q : c - q) + ' s' + (on ? n === s.n ? '' : s.off ? ', puis repos' : ', puis ' + (s.mots?.[n] || 'la suivante') : ', puis effort ' + (n + 1) + mot(n + 1)));
+    const f = n + (on ? 'e' : 'r'); if (R.phase !== f) { if (R.phase && R.fin) signal(); R.phase = f; }
   } else {
     $('#t').textContent = mmss(r / 1000); ecrit('#t2', mmss(r / 1000));
     if (b.pas) { const som = b.pas.reduce((a, x) => a + x[0], 0); let v = e / (R.total / 1000) * som, k = 0; while (k < b.pas.length - 1 && v >= b.pas[k][0]) v -= b.pas[k++][0];
-      ecrit('#phase', (k + 1) + ' sur ' + b.pas.length + ' : ' + b.pas[k][1]); ecrit('#pas', b.pas[k][2]);
+      ecrit('#phase', 'Étape ' + (k + 1) + ' sur ' + b.pas.length + ', ' + etape(R.total / 6e4 * b.pas[k][0] / som) + ' : ' + (b.type === 'chanson' ? b.pas[k][1] : b.pas[k][1].replace(/^\p{Lu}(?=\p{Ll}| )/u, c => c.toLowerCase()))); ecrit('#pas', b.pas[k][2]);
       if (R.phase !== k) { const av = R.phase; R.phase = k; if (av != null && R.fin) { signal(); rendre(); } } }
   }
   avance(r);
@@ -637,18 +648,29 @@ async function ouvrirFichier(f) {
   try {
     if (f.size > 4e7) throw new Error('Ce fichier est trop gros.');
     let o; try { o = JSON.parse(await f.text()); } catch { throw new Error('Ce fichier est illisible.'); }
-    if (o?.genre === 'sauvegarde') { G.verifier(o.programme); if (!Array.isArray(o.journal) || !o.etat) throw new Error('Cette sauvegarde est incomplète.'); if (P && J.length) voir = o; else await reprendre(o); }
-    else { const neuf = !ME; ME ??= { on: false }; await installer(G.verifier(o)); garderMode(); if (neuf && !J.length && avantDepart()) essaiDepart(); avis('Programme installé.'); vue = 'seance'; }
+    if (o?.genre === 'sauvegarde') { for (const x of [o, o.essai].filter(Boolean)) { G.verifier(x.programme); if (!Array.isArray(x.journal) || !x.etat) throw new Error('Cette sauvegarde est incomplète.'); } if (P) voir = o; else await reprendre(o); }
+    else { G.verifier(o); if (ME?.on) throw new Error('Sors d’abord du mode essai pour installer un programme.'); const neuf = !ME; ME ??= { on: false }; await installer(o); garderMode(); if (neuf && !J.length && avantDepart()) essaiDepart(); avis('Programme installé.'); vue = 'seance'; }
   } catch (e) { erreur = e.message; }
   rendre(!erreur && !voir);
 }
+const photosDe = l => Object.fromEntries(Object.entries(l || {}).filter(([, v]) => /^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(v)));
 async function installer(p) {
   const { photos: ph, boucles, ...reste } = p; G.alleger(reste); if (!ecrire('programme', reste)) throw new Error('Le navigateur refuse d’enregistrer ce programme.');
-  P = reste; R = null; hist = []; photos = Object.fromEntries(Object.entries(ph || {}).filter(([, v]) => /^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(v))); await idb.ecrire('photos', photos).catch(() => {});
+  P = reste; R = null; hist = []; photos = photosDe(ph); await idb.ecrire('photos', photos).catch(() => {});
   for (const b of boucles || []) if (!boucle(b.id)) E.boucles.push(clone(b));
   G.normaliser(P, E, auj()); garder(); navigator.storage?.persist?.().catch(() => {});
 }
-async function reprendre(o) { ME ??= { on: false }; garderMode(); E = { ...G.etatNeuf(), ...o.etat }; J = o.journal; S = { ...REG, ...o.reglages }; await installer({ ...o.programme, photos: o.photos }); voir = null; vue = 'seance'; avis('Sauvegarde reprise.'); }
+/* Remplace le vrai suivi, et l'essai s'il est dans la copie. En cas d'échec, tout est remis comme avant. */
+async function reprendre(o) {
+  const lot = x => { const { photos: _, boucles: b, ...p } = x.programme; G.alleger(p); return { programme: p, etat: { ...G.etatNeuf(), ...x.etat }, journal: x.journal, seance: null, reglages: x.reglages || {} }; };
+  const tout = e => Object.fromEntries(['programme', 'etat', 'journal', 'seance', 'reglages'].map(k => [k, lire(k, null, e)])); let bon = true;
+  changerMode(() => {
+    const av = tout(''), ave = tout('essai.'); bon = copierVers('', lot(o)) && (!o.essai || copierVers('essai.', lot(o.essai)));
+    if (bon) ME = o.essai ? o.mode || { on: false } : ME || { on: false }; else { copierVers('', av); copierVers('essai.', ave); }
+  });
+  if (!bon) { vue = P ? 'reglages' : vue; throw new Error('Le navigateur refuse d’enregistrer cette sauvegarde. Rien n’a changé.'); }
+  photos = photosDe(o.photos); await idb.ecrire('photos', photos).catch(() => {}); navigator.storage?.persist?.().catch(() => {}); avis('Sauvegarde reprise.');
+}
 function telecharger(nom, texte) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([texte], { type: 'application/json' })); a.download = nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 
 /* ---------- Actions ---------- */
@@ -679,11 +701,16 @@ duree(x) { compo = compo === +x ? 0 : +x; }, compose(i, k) { const m = compo || 
   detacher() { if (R?.fin) A.pause(); garder(); const c = screen, f = window.open(location.pathname + '?fenetre', 'guitare-appli', `popup=yes,left=${c.availLeft || 0},top=${c.availTop || 0},width=${c.availWidth},height=${c.availHeight}`); if (!f) avis('Le navigateur a bloqué la fenêtre. Autorise les fenêtres pop-up pour cette page, puis réessaie.'); },
   ouvrir(x) { if (screen.availWidth > 820 && (pleinEcran.matches || onglet)) { window.open(lien(x), '_blank', 'noopener'); avis('En plein écran, Chrome ouvre la leçon dans un onglet. Quitte le plein écran (Ctrl + Cmd + F) pour l’avoir à droite.'); return; } ouvrirLecon(x); }, fermer: () => fermerLecon(),
   questions() { E.sansQuestions = !E.sansQuestions; if (E.sansQuestions) avis('Questions retirées. Tu peux les remettre dans Réglages.'); },
+  repos(x) {
+    const b = bloc(); E.repos[b.cle] = { k: +x, depuis: auj() }; b.serie.off = G.REPOS[+x]; b.min = G.minutes(b.serie); if (R.restes) R.restes[R.i] = null; poser(R.i, 1);
+  },
   enreg() {
     compter(); const r = R.rep, w = G.semaine(P, auj());
     if (R.joue < 3e4 && r.o == null && r.c == null && r.b == null && !r.r.length && !r.t.trim() && !Object.keys(r.niv).length) { A.jeter1(); avis('Moins de trente secondes jouées : rien à garder.'); return; }
     J.push({ ...noter(), one: r.o ?? null, lecon: R.blocs.filter(b => b.type === 'lecon').map(b => b.t + (r.niv[b.k] == null ? '' : ', ' + NIV[r.niv[b.k]].toLowerCase())).join('. '), resiste: r.r.map(i => RES[i]), reprendre: r.t.trim(), ...(r.c == null ? {} : { confort: r.c }), ...(r.b == null ? {} : { barre: r.b }) });
     if (Object.values(r.niv).some(n => n !== 1)) photoE(); const m = [];
+    for (const k of Object.keys(J.at(-1).temps)) if (statutDe(E.perso.find(c => c.id === k)) === 'neuf') E.chansons[k] = { statut: 'cours' };
+    if (r.c && G.rallonger(E, auj())) m.push('Le repos entre les séries revient au cran précédent.');
     for (const [k, n] of Object.entries(r.niv)) { const c = G.aFaire(P, E, k); if (!c || c.s > w) continue; if (n === 2 && G.acquis(P, E, k, auj())) m.push(c.nom + ' : acquis, la suite commence lundi.'); if (n === 0 && c.e <= w + 1) { G.encore(P, E, k); m.push(c.nom + ' : prolongée d’une semaine.'); } }
     const joues = new Set(R.blocs.map(b => b.boucle)); R = null; E.extras = E.extras.filter(k => !joues.has(k)); fermerLecon(); vue = 'seance'; avis('Séance enregistrée. ' + m.join(' ')); if (r.c === 2) return;
     const l = G.lundi(auj()); if (G.semaineBrute(P, auj()) >= 0 && !E.bilansVus[l] && G.jours(G.deLaSemaine(P, J, auj())) >= G.phase(P, E, auj()).jours && G.prochaineFinie(P, E, J, auj())) { E.bilansVus[l] = 1; vue = 'bilan'; bSem = null; }
@@ -703,7 +730,7 @@ duree(x) { compo = compo === +x ? 0 : +x; }, compose(i, k) { const m = compo || 
   },
   partie(x) { partie = null; ajuste = false; metro.arreter(); if (vue === 'passage') bouclier = { id: x }; else R.passage = x; aLancer = x; },
   fichier() { relier = relier === fiche ? null : fiche; if (relier && dossier.etat === 'ok') dossier.relire().then(() => rendre()); },
-  ajouterCode(x) { const l = decouvertes().find(y => y.code === x); if (!l) return; const m = { id: 'p' + Date.now().toString(36), perso: 1, code: x, nom: l.nom, artiste: '', url: '', cible: null, statut: 'cours', pistes: [] }; E.perso.push(m); fiche = m.id; editer = null; vue = 'fiche'; avis('Morceau ajouté avec ses fichiers.'); },
+  ajouterCode(x) { const l = decouvertes().find(y => y.code === x); if (!l) return; const m = { id: 'p' + Date.now().toString(36), perso: 1, code: x, nom: l.nom, artiste: '', url: '', cible: null, statut: 'neuf', pistes: [] }; E.perso.push(m); fiche = m.id; editer = null; vue = 'fiche'; avis('Morceau ajouté avec ses fichiers.'); },
   delier(x, k) { E.docs[k] = (E.docs[k] || []).filter(n => n !== x); const m = E.perso.find(y => y.id === k); if (m) m.pistes = (m.pistes || []).filter(p => p.f !== x); },
   tap() { reveiller(); const v = taper(); if (v) { E.tempos[besoin.metro.k] = Math.max(30, Math.min(260, v)); if (metro.marche) metro.bpm = E.tempos[besoin.metro.k]; } },
   accent(x) { const a = S.metro.accents; a[x] = ((a[x] ?? 1) + 2) % 3; }, sub(x) { S.metro.sub = +x; if (metro.marche) lancerMetro(); }, dec(x) { S.metro.decompte = +x; },
@@ -728,7 +755,8 @@ duree(x) { compo = compo === +x ? 0 : +x; }, compose(i, k) { const m = compo || 
   bsem(x) { bSem = G.plus(bSem || G.lundi(auj()), +x); }, async copier() { try { await navigator.clipboard.writeText(resume()); avis('Bilan copié. Colle-le dans ta discussion avec Claude.'); } catch { avis('Le navigateur refuse la copie.'); } },
   suppr(x) { supprime = J.find(e => e.id === x); J = J.filter(e => e.id !== x); }, retablir() { J.push(supprime); supprime = null; },
   async dossier() { try { await dossier.choisir(); charge = ''; } catch (e) { if (e.name !== 'AbortError') avis('Ce dossier ne peut pas être lu.'); } }, async autoriser() { await dossier.autoriser().catch(() => {}); }, async verifier() { await dossier.relire(); avis(manquants().length ? 'Il manque encore ' + pluriel(manquants().length, 'piste') + '.' : 'Tout est là.'); },
-  essai: () => essai(), sauver() { garder(); const v = (k, d) => lire(k, d, ''); telecharger('guitare-sauvegarde-' + auj() + '.json', JSON.stringify({ format: 1, genre: 'sauvegarde', programme: v('programme'), etat: { ...G.etatNeuf(), ...v('etat', {}) }, journal: v('journal', []), reglages: v('reglages', {}), photos })); S.sauve = auj(); ecrire('reglages', { ...v('reglages', {}), sauve: S.sauve }, ''); }, remplacer: () => reprendre(voir), garderIci() { voir = null; },
+  essai: () => essai(), sauver() { garder(); const v = (k, d) => lire(k, d, ''); const lot = e => ({ programme: lire('programme', null, e), etat: { ...G.etatNeuf(), ...lire('etat', {}, e) }, journal: lire('journal', [], e), reglages: lire('reglages', {}, e) });
+    telecharger('guitare-sauvegarde-' + auj() + '.json', JSON.stringify({ format: 1, genre: 'sauvegarde', ...lot(''), ...(lire('programme', null, 'essai.') ? { essai: lot('essai.'), mode: ME } : {}), photos })); S.sauve = auj(); ecrire('reglages', { ...v('reglages', {}), sauve: S.sauve }, ''); }, remplacer: () => reprendre(voir).catch(e => { erreur = e.message; }), garderIci() { voir = null; },
 };
 /* En quittant la tablature, le passage choisi sur une piste est rendu au lecteur du bloc. */
 function rapporter() { const p = T && !T.passage && sourceTab(), z = p && moteur() === gp && gp.choisi && gp.secondes(); if (z) Object.assign(pisteB(element(T.id), p.f), { a: z[0], b: z[1], boucle: true }); }
@@ -779,7 +807,7 @@ document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target, d = new FormData(f);
   if (f.dataset.f === 'perso') {
     const v = k => String(d.get(k) || '').trim(), u = v('url'), yt = idYT(u), old = E.perso.find(y => y.id === editer), cible = +v('cible') || null; if (u && !lien(u)) return avis('Cette adresse n’est pas valable. Elle doit commencer par https://');
-    const m = { id: old?.id || 'p' + Date.now().toString(36), perso: 1, nom: v('nom'), artiste: v('artiste'), url: u, cible, statut: old?.statut || 'cours', code: old?.code, seance: old?.seance, pistes: old?.pistes || [], boucles: old?.boucles };
+    const m = { id: old?.id || 'p' + Date.now().toString(36), perso: 1, nom: v('nom'), artiste: v('artiste'), url: u, cible, statut: old?.statut || 'neuf', code: old?.code, seance: old?.seance, pistes: old?.pistes || [], boucles: old?.boucles };
     if (yt) { const b = boucle(old?.boucles?.[0]); if (b) { if (b.v !== yt) { E.boucles = E.boucles.filter(y => y.part !== old.id || y.v !== b.v); Object.assign(b, { v: yt, a: 0, b: null }); } b.nom = m.nom; } else { const n = { id: 'b' + Date.now().toString(36), nom: m.nom, src: 'yt', v: yt, a: 0, b: null, vit: 1 }; E.boucles.push(n); m.boucles = [n.id]; } } else { E.boucles = E.boucles.filter(y => !m.boucles?.includes(y.id) && y.part !== m.id); delete m.boucles; }
     if (old) Object.assign(old, m), m.boucles || delete old.boucles; else E.perso.push(m); if (cible) (E.buts[m.id] ||= {}).t = cible; if (old && d.has('jeu') && yt && !autreVideo(m.id, v('jeu'))) avis('La seconde adresse YouTube n’est pas reconnue.'); fiche = m.id; editer = null; vue = 'fiche'; avis(old ? 'Morceau modifié.' : 'Morceau ajouté.');
   } else if (f.dataset.f === 'partie') { A.partieNom(d.get('n')); } else if (f.dataset.f === 'yt') { const v = idYT(d.get('u')), m = String(d.get('u')).match(/[?&#]t=(\d+)/); if (!v) return avis('Cette adresse YouTube n’est pas reconnue.'); const a = m ? +m[1] : 0, b = { id: 'b' + Date.now().toString(36), nom: d.get('n').trim(), src: 'yt', v, a, b: a + 15, vit: .75, ...(d.get('x') ? { y: d.get('x') } : {}) }; E.boucles.push(b); vue = 'passage'; bouclier = { id: b.id }; ajuste = true; }

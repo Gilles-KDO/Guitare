@@ -84,12 +84,12 @@ export function preparer(P, E, J, j, type) {
     if (x.k) { x.item = cours[x.k]?.id; const m = ph.notes?.[x.item]; if (m && x.type !== 'jam') x.d += ' ' + m; if (x.k === 'one' && ph.debut && P.premiersJours) premiers(P, J, j, x); }
     if (x.type === 'chanson') x.chansons = (x.fixe ? [x.fixe] : x.pas?.length > 1 ? ch.map(y => y.id) : c.map(y => y.id));
     if (x.type === 'reprendre' && aReprendre(J)) x.d = 'À reprendre : ' + aReprendre(J) + '. ' + x.d;
-    return x;
+    return reposer(E, x);
   });
   const a = ph.ajout;
   if (a && a.seance === type && (!a.siBarre || b.ok)) {
     const l = bl.find(x => x.k === a.pris && x.type === 'lecon'), r = l ? Math.min(a.max, a.n + (ph.rang * (a.parSemaine || 0)), Math.floor(l.min) - 3) : 0;
-    if (r > 0) { const v = l.min; l.min -= r; l.pas?.forEach(q => q[0] = q[0] * l.min / v); bl.splice(1, 0, { ...clone(a.bloc), min: r, serie: { ...a.bloc.serie, n: r } }); }
+    if (r > 0) { const v = l.min, x = reposer(E, { ...clone(a.bloc), min: r, serie: { ...a.bloc.serie, n: r } }); l.min -= x.min; l.pas?.forEach(q => q[0] = q[0] * l.min / v); bl.splice(1, 0, x); }
   }
   if (E.extras.length) { const f = bl.findIndex(x => x.type === 'bilan'); bl.splice(f < 0 ? bl.length : f, 0, ...E.extras.map(id => E.boucles.find(x => x.id === id)).filter(Boolean).map(x => ({ t: 'Boucle : ' + x.nom, type: 'boucle', boucle: x.id, min: 5, d: 'Le passage en boucle, lentement d’abord.' }))); }
   return bl;
@@ -173,15 +173,38 @@ export function verifier(P) {
 }
 /* Échauffements d'origine de plus de 3 minutes : ramenés à trois étapes d'une minute. Un échauffement modifié à la main n'est pas touché. */
 export function alleger(P) {
-  if (P.maj >= 1) return false;
+  const v = P.maj || 0; if (v >= 2) return false;
+  if (v < 1) chauffe3(P); clarifier(P); P.maj = 2; return true;
+}
+function chauffe3(P) {
   const l = Object.values(P.seances).flatMap(s => s.blocs).filter(b => b.type === 'echauffement'), trouve = (p, r) => p?.find(q => r.test(q[1])), chroma = l.map(b => trouve(b.pas, /^Chromatique/)).find(Boolean);
   for (const b of l) {
     const p = b.pas; if (!(b.min > 3) || !(p?.length > 3) || p.some(q => Math.abs(q[0] - b.min / p.length) > .01)) continue;
     const n = [trouve(p, /^Sans guitare/), trouve(p, /^Pression/), trouve(p, /^(Chromatique|Marteaux|Arpège)/) || chroma]; if (!n.every(Boolean)) continue;
     b.pas = n.map(q => [1, q[1], q[2]]); b.min = 3;
   }
-  P.maj = 1; return true;
 }
+/* Consignes de la leçon de solo plus claires, repos de 30 secondes. Ce qui a été réécrit à la main est gardé. */
+function clarifier(P) {
+  const neuf = [['Regarde', 'Choisis une seule phrase.', 'Regarde la leçon et choisis un court passage du solo, 2 à 4 mesures.'], ['Joue la phrase', 'En boucle, lentement.', 'Joue ce passage en boucle, lentement.']];
+  for (const b of Object.values(P.seances).flatMap(s => s.blocs)) {
+    if (b.pas?.length === 2 && neuf.every((q, i) => b.pas[i][1] === q[0] && b.pas[i][2] === q[1])) b.pas = b.pas.map((q, i) => [q[0], neuf[i][2], '']);
+    if (b.cle && b.serie?.on === 60 && b.serie.off === 60) { b.serie.off = 30; b.min = minutes(b.serie); }
+  }
+  for (const p of P.phases || []) if (p.ajout?.bloc?.serie) p.ajout.bloc.cle ??= 'magique';
+}
+/* ---- Repos entre les séries : 30 secondes, puis 15, puis en continu ---- */
+export const REPOS = [30, 15, 0];
+export const minutes = s => Math.ceil(((s.on + s.off) * s.n - s.off) / 60);
+const reposer = (E, x) => { const k = x.cle && x.serie && E.repos?.[x.cle]?.k; if (k) { x.serie.off = Math.min(x.serie.off, REPOS[k]); x.min = minutes(x.serie); } return x; };
+/* Repos plus court à proposer : deux semaines et trois séances avec cet exercice, sans aucune gêne notée. null sinon. */
+export function raccourci(P, E, J, j, cle) {
+  const o = E.repos?.[cle] || { k: 0, depuis: '' }, l = J.filter(x => x.jour > o.depuis && x.temps?.[cle]), de = l.map(x => x.jour).sort()[0];
+  if (o.k >= REPOS.length - 1 || l.length < 3 || ecart(de, j) < 14 || J.some(x => x.jour >= de && x.confort)) return null;
+  return P.suivi && !E.sansQuestions && l.filter(x => x.confort === 0).length < 3 ? null : o.k + 1;
+}
+/* Une gêne notée : un cran de repos en plus, et deux nouvelles semaines avant de raccourcir. Vrai si un repos a changé. */
+export function rallonger(E, j) { let v = false; for (const o of Object.values(E.repos ||= {})) { if (o.k) { o.k--; v = true; } o.depuis = j; } return v; }
 /* Passages ajustés ou créés pendant un essai, à proposer en sortant. */
 export const passagesChanges = (essai, vrai) => essai.boucles.filter(b => { const v = vrai.boucles.find(y => y.id === b.id); return !v || v.a !== b.a || v.b !== b.b || v.nom !== b.nom; });
-export const etatNeuf = () => ({ items: {}, dep: {}, decal: 0, tempos: {}, notes: {}, parties: {}, assoc: {}, chansons: {}, tabs: {}, docs: {}, perso: [], buts: {}, boucles: [], extras: [], bilansVus: {}, sansQuestions: false, auto: false });
+export const etatNeuf = () => ({ items: {}, dep: {}, decal: 0, tempos: {}, notes: {}, parties: {}, assoc: {}, chansons: {}, tabs: {}, docs: {}, perso: [], buts: {}, repos: {}, boucles: [], extras: [], bilansVus: {}, sansQuestions: false, auto: false });
