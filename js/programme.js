@@ -20,10 +20,13 @@ export function etapes(P, E, id) {
   return t.items.map(x => { const o = E.items[x.id] || {}, sem = o.sem ?? x.sem, r = { ...x, s, e: s + sem, sem, fait: !!o.fait }; s += sem; return r; });
 }
 const mettre = (E, id, o) => E.items[id] = { ...E.items[id], ...o };
+/* Une semaine de rattrapage (« tampon ») disparaît dès que le parcours a pris du retard. */
+const prevu = (P, E, id, k) => { const t = P.parcours.find(x => x.id === id); return t.depart + t.items.slice(0, t.items.findIndex(x => x.id === k)).reduce((a, x) => a + x.sem, 0) + E.decal; };
+function absorber(P, E, id) { const n = etapes(P, E, id).find(x => x.tampon && !x.fait && x.sem); if (n && n.s > prevu(P, E, id, n.id)) mettre(E, n.id, { sem: 0, fait: true }); }
 /* Rien n'est jamais considéré comme acquis tout seul : une étape non cochée se prolonge. */
 export function normaliser(P, E, j) {
   const w = semaine(P, j); let change = false;
-  for (const t of P.parcours) { const c = etapes(P, E, t.id).find(x => !x.fait); if (c && c.e <= w) { mettre(E, c.id, { sem: w + 1 - c.s }); change = true; } }
+  for (const t of P.parcours) { let c; while ((c = etapes(P, E, t.id).find(x => !x.fait)) && c.e <= w) { change = true; if (c.tampon) { mettre(E, c.id, { fait: true }); continue; } mettre(E, c.id, { sem: w + 1 - c.s }); absorber(P, E, t.id); } }
   return change;
 }
 export const aFaire = (P, E, id) => etapes(P, E, id).find(x => !x.fait) || null;
@@ -36,7 +39,22 @@ export function avancer(P, E, id, j) {
   if (n) mettre(E, l[n - 1].id, { sem: Math.max(0, l[n - 1].sem - d) }); else E.dep[id] = l[0].s - d;
   return l[n];
 }
-export function encore(P, E, id) { const c = aFaire(P, E, id); if (!c) return null; mettre(E, c.id, { sem: c.sem + 1 }); return c; }
+export function encore(P, E, id, rattrape) { const c = aFaire(P, E, id); if (!c) return null; mettre(E, c.id, { sem: c.sem + 1 }); if (rattrape) absorber(P, E, id); return c; }
+/* Exercice tenu : la suite commence dès la prochaine séance. La semaine de rattrapage n'est gardée que si elle tombe à sa date. */
+export function suivante(P, E, id, j) {
+  const c = aFaire(P, E, id), w = semaine(P, j); if (!c) return null; mettre(E, c.id, { sem: Math.max(0, w - c.s), fait: true });
+  const n = aFaire(P, E, id);
+  if (n?.tampon) { const p = prevu(P, E, id, n.id); if (n.s + 1 === p) mettre(E, c.id, { sem: w + 1 - c.s }); else if (n.s < p) mettre(E, n.id, { sem: 0, fait: true }); }
+  return c;
+}
+/* Complément de programme : parcours et blocs ajoutés à un programme installé. L'ouvrir deux fois ne change rien. */
+export function completer(P, c) {
+  if (c?.format !== 1 || !c.parcours?.length || !Array.isArray(c.blocs)) throw new Error('Ce complément est incomplet.');
+  const Q = clone(P);
+  for (const t of c.parcours) { const i = Q.parcours.findIndex(x => x.id === t.id); i < 0 ? Q.parcours.push(clone(t)) : Q.parcours[i] = clone(t); }
+  for (const { seance, bloc } of c.blocs) { const l = Q.seances[seance]?.blocs; if (l && !l.some(b => b.type === bloc.type && b.k === bloc.k)) l.splice(l.findIndex(b => b.type === 'echauffement') + 1, 0, clone(bloc)); }
+  return verifier(Q);
+}
 export function semaineSans(P, E, j) {
   const w = semaine(P, j);
   for (const t of P.parcours) { const l = etapes(P, E, t.id), n = l.findIndex(x => !x.fait); if (n < 0) continue; if (l[n].s <= w) encore(P, E, t.id); else if (n) mettre(E, l[n - 1].id, { sem: l[n - 1].sem + 1 }); else E.dep[t.id] = l[0].s + 1; }
@@ -82,6 +100,7 @@ export function preparer(P, E, J, j, type) {
   const bl = clone(P.seances[type].blocs).map(x => {
     x.t = met(x.t); x.d = met(x.d); x.pas?.forEach(q => { q[1] = met(q[1]); q[2] = met(q[2]); });
     if (x.k) { x.item = cours[x.k]?.id; const m = ph.notes?.[x.item]; if (m && x.type !== 'jam') x.d += ' ' + m; if (x.k === 'one' && ph.debut && P.premiersJours) premiers(P, J, j, x); }
+    if (x.type === 'technique' && !cours[x.k]?.tampon && !J.some(e => e.temps?.[x.item])) x.d = x.min < 4 ? 'Première fois : découvre l’exercice, très lentement.' : 'Première fois : regarde la leçon, puis joue très lentement pour comprendre l’exercice.';
     if (x.type === 'chanson') x.chansons = (x.fixe ? [x.fixe] : x.pas?.length > 1 ? ch.map(y => y.id) : c.map(y => y.id));
     if (x.type === 'reprendre' && aReprendre(J)) x.d = 'À reprendre : ' + aReprendre(J) + '. ' + x.d;
     return reposer(E, x);
@@ -89,13 +108,13 @@ export function preparer(P, E, J, j, type) {
   const a = ph.ajout;
   if (a && a.seance === type && (!a.siBarre || b.ok)) {
     const l = bl.find(x => x.k === a.pris && x.type === 'lecon'), r = l ? Math.min(a.max, a.n + (ph.rang * (a.parSemaine || 0)), Math.floor(l.min) - 3) : 0;
-    if (r > 0) { const v = l.min, x = reposer(E, { ...clone(a.bloc), min: r, serie: { ...a.bloc.serie, n: r } }); l.min -= x.min; l.pas?.forEach(q => q[0] = q[0] * l.min / v); bl.splice(1, 0, x); }
+    if (r > 0) { const v = l.min, x = reposer(E, { ...clone(a.bloc), min: r, serie: { ...a.bloc.serie, n: r } }); l.min -= x.min; l.pas?.forEach(q => q[0] = q[0] * l.min / v); bl.splice(bl[1]?.type === 'technique' ? 2 : 1, 0, x); }
   }
   if (E.extras.length) { const f = bl.findIndex(x => x.type === 'bilan'); bl.splice(f < 0 ? bl.length : f, 0, ...E.extras.map(id => E.boucles.find(x => x.id === id)).filter(Boolean).map(x => ({ t: 'Boucle : ' + x.nom, type: 'boucle', boucle: x.id, min: 5, d: 'Le passage en boucle, lentement d’abord.' }))); }
   return bl;
 }
 /* ---- Séance composée : « j'ai 20 minutes » ---- */
-const HORS = ['echauffement', 'pause', 'bilan'], total = l => l.reduce((a, x) => a + x.min, 0);
+const HORS = ['echauffement', 'pause', 'bilan'], total = l => l.reduce((a, x) => a + x.min, 0), court1 = x => !!x.serie || x.type === 'technique';
 /* Séances du jour où puiser : la prochaine, puis les autres quand la journée en compte plusieurs. */
 function sources(P, E, J, j, type) { const p = phase(P, E, j); return p.parJour > 1 ? [type, ...p.ordre.filter(x => x !== type && !J.some(y => y.jour === j && y.type === x))] : [type]; }
 /* Durées proposées : jamais plus que ce que le programme prévoit pour une journée à cette étape. */
@@ -108,12 +127,12 @@ export function composer(P, E, J, j, type, duree) {
   const src = sources(P, E, J, j, type), prises = duree > total(preparer(P, { ...E, extras: [] }, J, j, type)) + 2 ? src : [type], tout = prises.flatMap((s, i) => preparer(P, i ? { ...E, extras: [] } : E, J, j, s));
   const chauffe = src.flatMap(s => P.seances[s].blocs).find(x => x.type === 'echauffement'), pause = tout.find(x => x.type === 'pause'), rep = aReprendre(J);
   const vu = x => Math.max(0, ...J.filter(e => (x.chansons || [boucleDe(E, x)?.x || x.item]).some(k => e.temps?.[k])).map(e => e.ts || 0));
-  let l = tout.filter(x => !HORS.includes(x.type) && (!x.serie || duree >= 30)); const places = duree < 15 ? 1 : duree < 25 ? 2 : duree < 40 ? 3 : 4;
+  let l = tout.filter(x => !HORS.includes(x.type) && (!court1(x) || duree >= 30)); const places = duree < 15 ? 1 : duree < 25 ? 2 : duree < 40 ? 3 : 4;
   if (rep && places > 1 && !l.some(x => x.type === 'reprendre')) l.push({ t: 'Passage à reprendre', type: 'reprendre', min: 5, d: 'À reprendre : ' + rep });
-  const demandes = l.filter(x => x.type === 'boucle' || x.type === 'reprendre' && rep).slice(0, places > 1 ? places - 1 : 1), autres = l.filter(x => x.type !== 'boucle' && !demandes.includes(x)).map((x, i) => [x, vu(x), i]).sort((a, b) => !!a[0].serie - !!b[0].serie || a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
+  const demandes = l.filter(x => x.type === 'boucle' || x.type === 'reprendre' && rep).slice(0, places > 1 ? places - 1 : 1), autres = l.filter(x => x.type !== 'boucle' && !demandes.includes(x)).map((x, i) => [x, vu(x), i]).sort((a, b) => court1(a[0]) - court1(b[0]) || a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
   const garde = new Set([...demandes, ...autres].slice(0, places)); l = l.filter(x => garde.has(x));
-  const ech = chauffe && clone(chauffe), e = ech ? Math.min(ech.min, duree < 15 ? 2 : 3) : 0, b = duree < 15 ? 1 : 2, r = pause && duree >= 30 && l.length > 1 ? pause.min : 0, libre = duree - e - b - r, fixe = total(l.filter(x => x.serie)), poids = total(l) - fixe;
-  const bas = x => x.type === 'chanson' ? 5 : 4, mins = l.map(x => x.serie ? x.min : Math.max(bas(x), Math.floor((libre - fixe) * x.min / poids))); for (let d = libre - mins.reduce((a, x) => a + x, 0), i = 0; d; i = (i + 1) % l.length) { if (l[i].serie) continue; if (d < 0 && mins[i] <= bas(l[i])) { if (mins.every((x, k) => x <= bas(l[k]) || l[k].serie)) break; continue; } const n = Math.abs(d) < 1 ? d : Math.sign(d); mins[i] += n; d -= n; }
+  const ech = chauffe && clone(chauffe), e = ech ? Math.min(ech.min, duree < 15 ? 2 : 3) : 0, b = duree < 15 ? 1 : 2, r = pause && duree >= 30 && l.length > 1 ? pause.min : 0, libre = duree - e - b - r, fixe = total(l.filter(court1)), poids = total(l) - fixe;
+  const bas = x => x.type === 'chanson' ? 5 : 4, mins = l.map(x => court1(x) ? x.min : Math.max(bas(x), Math.floor((libre - fixe) * x.min / poids))); for (let d = libre - mins.reduce((a, x) => a + x, 0), i = 0; d; i = (i + 1) % l.length) { if (court1(l[i])) continue; if (d < 0 && mins[i] <= bas(l[i])) { if (mins.every((x, k) => x <= bas(l[k]) || court1(l[k]))) break; continue; } const n = Math.abs(d) < 1 ? d : Math.sign(d); mins[i] += n; d -= n; }
   l.forEach((x, i) => {
     if (x.type === 'chanson' && x.pas?.length > 1 && mins[i] < 12) { delete x.pas; x.t = 'Une chanson du répertoire'; x.d = 'Choisis-la et joue-la en entier.'; }
     x.pas?.forEach(q => q[0] *= mins[i] / x.min); x.min = mins[i];
@@ -195,7 +214,7 @@ function clarifier(P) {
 }
 /* ---- Repos entre les séries : 30 secondes, puis 15, puis en continu ---- */
 export const REPOS = [30, 15, 0];
-export const minutes = s => Math.ceil(((s.on + s.off) * s.n - s.off) / 60);
+export const minutes = s => Math.ceil(((s.on + s.off) * s.n - s.off) / 30) / 2;
 const reposer = (E, x) => { const k = x.cle && x.serie && E.repos?.[x.cle]?.k; if (k) { x.serie.off = Math.min(x.serie.off, REPOS[k]); x.min = minutes(x.serie); } return x; };
 /* Repos plus court à proposer : deux semaines et trois séances avec cet exercice, sans aucune gêne notée. null sinon. */
 export function raccourci(P, E, J, j, cle) {

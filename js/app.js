@@ -102,7 +102,7 @@ const aCote = () => !!P.seances[R?.type]?.aCote;
 const btn = (a, t, x = {}) => `<button data-a="${a}"${Object.entries(x).map(([k, v]) => v === false || v == null ? '' : k === 'on' ? ` aria-pressed="${!!v}"` : k === 'c' ? ` class="${v}"` : k === 'off' ? ' disabled' : ` ${/^aria|^style|^title/.test(k) ? k : 'data-' + k}="${esc(v)}"`).join('')}>${t}</button>`;
 const press = (a, l, val, extra = {}) => l.map(([v, t]) => `<button data-a="${a}" data-x="${esc(v)}"${Object.entries(extra).map(([k, z]) => ` data-${k}="${esc(z)}"`).join('')} aria-pressed="${v === val}">${t}</button>`).join('');
 const etape = m => m < .95 ? Math.round(m * 60) + ' s' : min(Math.round(m * 2) / 2);
-const min = m => String(Math.round(m * 10) / 10).replace('.', ',') + ' min';
+const min = m => { const v = Math.round(m * 10) / 10; return v % 1 === .5 ? (v > 1 ? Math.floor(v) + ' min ' : '') + '30' + (v > 1 ? '' : ' s') : String(v).replace('.', ',') + ' min'; };
 const photo = k => S.photos && photos[k];
 const PLACE = { programme: '50% 42%', repertoire: '50% 50%', bilan: '50% 46%' };
 const bandeau = (t, k) => photo(k) ? `<header class="ban"><h1>${t}</h1><img src="${photo(k)}" alt="" style="object-position:${PLACE[k]}"></header>` : `<h1 style="margin-top:28px">${t}</h1>`;
@@ -137,7 +137,7 @@ function morceaux(tout) {
   const l = [], pr = P.projet, but = (id, d) => E.buts[id]?.t || d || 0, haut = x => Math.max(0, ...(x.pistes || []).map(p => p.bpm));
   if (pr) { const x = G.actif(P, E, pr.parcours, auj()), ids = P.parcours.find(y => y.id === pr.parcours).items.map(y => y.id); l.push({ id: 'projet', item: x.id, ids, nom: pr.nom, artiste: pr.artiste, s: x.nom, t: Math.max(0, ...ids.map(k => E.tempos[k] || 0)), but: but('projet', pr.max) }); }
   for (const c of chansons()) l.push({ id: c.id, item: c.id, ids: [c.id], perso: c.perso, nom: c.nom, artiste: c.artiste, st: statutDe(c), t: E.tempos[c.id] || 0, but: but(c.id, c.cible || haut(c)) });
-  for (const t of P.parcours) if (t.id !== pr?.parcours) for (const x of G.etapes(P, E, t.id)) if (x.fait || E.tempos[x.id] ? x.pistes?.length || tout : tout && (x.pistes || x.url)) l.push({ futur: !x.fait && !E.tempos[x.id], id: x.id, item: x.id, ids: [x.id], nom: x.nom, artiste: 'leçon', t: E.tempos[x.id] || 0, but: but(x.id, haut(x)) });
+  for (const t of P.parcours) if (t.id !== pr?.parcours) for (const x of G.etapes(P, E, t.id)) if (!x.tampon && (!x.suite || x.s <= G.semaine(P, auj()))) if (x.fait || E.tempos[x.id] ? x.pistes?.length || tout : tout && (x.pistes || x.url)) l.push({ futur: !x.fait && !E.tempos[x.id], id: x.id, item: x.id, ids: [x.id], nom: x.nom, artiste: 'leçon', t: E.tempos[x.id] || 0, but: but(x.id, haut(x)) });
   for (const m of l) { const du = new Set(m.ids.flatMap(k => element(k)?.boucles || [])); const main = entiere(cle(m.id)); m.passages = E.boucles.filter(b => b !== main && !b.tout && (b.part ? b.part === cle(m.id) : du.has(b.id) || m.ids.includes(b.x) || m.ids.includes(b.y))).sort((a, b) => a.part && b.part ? a.a - b.a : 0); }
   return l;
 }
@@ -282,7 +282,7 @@ document.addEventListener('fullscreenchange', () => { document.documentElement.c
 const bpmDe = (k, d = 60) => audela[k] ?? E.tempos[k] ?? d;
 function metronome(k, o = {}) {
   const m = S.metro, a = S.accel, bpm = o.fixe && E.tempos[k] == null ? o.fixe : bpmDe(k), max = o.max;
-  besoin.metro = { k, max: max || 220 };
+  besoin.metro = { k, max: max || 220, d: o.fixe };
   return `<div class="pan"><div class="row">${press('batt', [[0, 'Métronome'], [1, 'Batterie']], m.batt ? 1 : 0)}</div>${m.batt ? `<div class="row" style="margin:8px 0"><select data-m="style" class="court large" aria-label="Style de batterie">${Object.entries(STYLES).map(([k, s]) => `<option value="${k}" ${k === m.style ? 'selected' : ''}>${esc(s.n)}</option>`).join('')}</select><select data-m="casse" class="court large" aria-label="Relances">${[[0, 'Sans relance'], [4, 'Relance / 4 mesures'], [8, 'Relance / 8 mesures']].map(([v, t]) => `<option value="${v}" ${v === m.casse ? 'selected' : ''}>${t}</option>`).join('')}</select></div>` : `<div class="beats" role="group" aria-label="Accents : touche un temps pour le changer">${[...Array(m.temps)].map((_, i) => { const f = m.accents[i] ?? 1; return `<button data-a="accent" data-x="${i}" class="${['muet', '', 'fort'][f]}" aria-label="Temps ${i + 1}, ${['muet', 'normal', 'accentué'][f]}">${i + 1}</button>`; }).join('')}</div>`}
   <div class="row">${btn('metro', metro.marche ? 'Arrêter' : '▶ Lancer', { c: metro.marche ? '' : 'go petit' })}${btn('bpm', '−5', { c: 'v', x: -5, 'aria-label': 'Moins 5' })}${btn('bpm', '−1', { c: 'v', x: -1, 'aria-label': 'Moins 1' })}<span class="num bpm" id="bpm">${metro.marche ? metro.bpm : bpm}</span>${btn('bpm', '+1', { c: 'v', x: 1, 'aria-label': 'Plus 1' })}${btn('bpm', '+5', { c: 'v', x: 5, 'aria-label': 'Plus 5' })}</div>
   ${o.propre ? `<div class="row" style="margin-top:10px">${btn('propre', 'Passage propre ' + (R?.propre || 0) + '/3')}${btn('rate', 'Raté')}<span role="status" class="s">${esc(R?.msg)}</span></div>` : ''}
@@ -303,6 +303,23 @@ const PASSAGES = l => `<ul>${l.map(y => `<li style="align-items:center"><button 
 const temps = () => R.over ? '+' + mmss(Math.floor((R.extra || 0) / 1000)) : mmss(reste());
 const quelqueChoseJoue = () => !!(audio.joue || compte || metro.marche || video.joue || T && moteur().joue);
 const avecProf = () => { const b = bloc(), x = b?.item && element(b.item); return b?.type === 'lecon' || b?.type === 'jam' && avec(x, 'jam') === 'prof'; };
+/* Exercice technique de la semaine : le tempo monte jusqu'à celui de la leçon, à tenir deux minutes. */
+const TENIR = 12e4, viser = x => E.buts[x.id]?.t || x.cible || 0;
+const texteTenu = x => { const c = viser(x), t = R.tenu || 0; return !c ? 'Il est donné dans la leçon ou sur sa tablature.' : t >= TENIR ? 'Deux minutes à ' + c + '. Si c’était propre, passe à la suite.' : t ? 'Tenu ' + mmss(t / 1000) + ' sur 2:00' : 'À tenir 2 minutes. Le compteur part quand le métronome y est.'; };
+function TECHNIQUE(b, x) {
+  const t = P.parcours.find(y => y.id === x.parcours), vus = G.etapes(P, E, t.id), libre = b.libre ??= !!x.tampon, borne = vus.findIndex(y => y.tampon), choix = vus.slice(0, borne).filter(y => !y.tampon).slice(-4);
+  if (x.tampon) { b.item = choix.at(-1)?.id || b.item; x = element(b.item); }
+  const c = viser(x), fait = vus.find(y => y.id === x.id)?.fait, max = c || 220, plein = R.tenu >= TENIR;
+  return `${libre && choix.length > 1 ? `<div class="row" style="margin-bottom:12px">${press('tech', choix.map(y => [y.id, esc(y.court || y.nom)]), x.id)}</div>` : ''}<div class="duo">${lecon(x, 'Ouvrir la leçon à droite', '')}${boutonTab(x, 'lecon')}</div><div style="margin-top:12px">${metronome(x.id, { propre: 1, max, fixe: c ? Math.max(30, Math.round(c * .14) * 5) : 50 })}</div>
+  <div class="pan" style="margin-top:12px">${x.libre && !c ? '' : `<label class="row"><b>Tempo${P.prof ? ' de ' + esc(P.prof) : ' de la leçon'}</b><input class="court" type="number" min="20" max="300" data-but="${esc(x.id)}" data-q="t" value="${c || ''}" placeholder="?" style="width:80px" aria-label="Tempo à tenir">${x.aConfirmer && !E.buts[x.id]?.t ? '<span class="s">à confirmer dans la leçon</span>' : ''}</label><p class="s" id="tenu" role="status">${fait && !libre ? '' : texteTenu(x)}</p>`}
+  ${libre ? '' : fait ? `<p><b>Acquis.</b> ${(n => n.id === x.id || n.tampon ? 'La suite commence lundi.' : 'À la prochaine séance : ' + esc(n.nom) + '.')(G.actif(P, E, t.id, auj()))}</p>` : `<div class="row">${btn('techSuite', c ? 'Tempo tenu, leçon suivante' : 'C’est acquis, leçon suivante', { c: plein ? 'go' : '' })}</div>`}</div>${noteBloc(x.id)}`;
+}
+let tenu0 = 0;
+function tenir(b) {
+  const n = Date.now(), d = Math.min(3000, n - tenu0); tenu0 = n; if (b.type !== 'technique') return; const x = element(b.item), c = x && viser(x), av = R.tenu || 0; if (av >= TENIR) return;
+  const la = c && besoin.metro?.k === x.id && metro.marche && metro.i > 0 && metro.bpm >= c; R.tenu = la ? av + d : 0;
+  if (R.tenu >= TENIR) { signal(); rendre(); } else if (av || R.tenu) ecrit('#tenu', texteTenu(x));
+}
 /* Avant de démarrer des séries : proposer un repos plus court, ou revenir en arrière. */
 function REPOS(b) {
   if (!b.cle || !b.serie || R.total - reste() * 1000 > 15e3) return ''; const k = E.repos[b.cle]?.k || 0, p = G.raccourci(P, E, J, auj(), b.cle), dit = i => G.REPOS[i] ? 'un repos de ' + G.REPOS[i] + ' s' : 'en continu, sans repos';
@@ -339,14 +356,14 @@ const V = {
     <div>${droite}</div></div>`;
   },
   programme() {
-    const j = auj(), w = G.semaine(P, j), tl = P.parcours.map(t => [t, G.etapes(P, E, t.id)]), N = Math.max(12, ...tl.map(x => x[1].at(-1)?.e || 0)) + 1, mois = []; let av = '';
+    const j = auj(), w = G.semaine(P, j), tl = P.parcours.map(t => [t, G.etapes(P, E, t.id)]), vus = l => l.filter(x => !x.suite || x.s <= w), N = Math.max(12, ...tl.map(x => vus(x[1]).at(-1)?.e || 0)) + 1, mois = []; let av = '';
     for (let i = 0; i < N; i++) { const d = G.versDate(G.debutSemaine(P, i)), m = d.toLocaleDateString('fr-FR', { month: 'long' }); if (m !== av) mois.push([i, m[0].toUpperCase() + m.slice(1)]); av = m; }
     return `${bandeau('Programme', 'programme')}<p>Chaque parcours avance à son rythme. Tu dis où tu en es, et les dates se recalculent toutes seules.</p>
-    <div class="tl"><div><div class="mo">${mois.map(([i, m]) => `<span style="left:${i / N * 100}%">${m}</span>`).join('')}</div>${tl.map(([t, l]) => { const c = l.find(x => !x.fait); return `<b>${esc(t.nom)}</b><div class="tk"><span class="now" style="left:${(w + ((G.versDate(j).getDay() + 6) % 7) / 7) / N * 100}%"></span>${l.filter(x => x.sem).map(x => `<button data-a="etape" data-x="${esc(x.id)}" data-k="${esc(t.id)}" class="${x.fait ? 'ok' : x === c ? 'on' : ''}" style="left:${x.s / N * 100}%;width:${x.sem / N * 100}%" title="${esc(x.nom)}. ${dates(x)}">${esc(x.nom)}</button>`).join('')}</div>`; }).join('')}</div></div>
+    <div class="tl"><div><div class="mo">${mois.map(([i, m]) => `<span style="left:${i / N * 100}%">${m}</span>`).join('')}</div>${tl.map(([t, l]) => { const c = l.find(x => !x.fait); return `<b>${esc(t.nom)}</b><div class="tk"><span class="now" style="left:${(w + ((G.versDate(j).getDay() + 6) % 7) / 7) / N * 100}%"></span>${vus(l).filter(x => x.sem).map(x => `<button data-a="etape" data-x="${esc(x.id)}" data-k="${esc(t.id)}" class="${x.fait ? 'ok' : x === c ? 'on' : ''}" style="left:${x.s / N * 100}%;width:${x.sem / N * 100}%" title="${esc(x.nom)}. ${dates(x)}">${esc(x.court || x.nom)}</button>`).join('')}</div>`; }).join('')}</div></div>
     <div class="row" style="margin:8px 0 18px">${btn('sans', 'Semaine sans guitare : tout décaler')}${btn('defaire', 'Annuler', { off: hist.length ? null : 1 })}<span role="status">${esc(msg)}</span></div>
-    <div class="g3">${tl.map(([t, l]) => { const c = l.find(x => !x.fait); return `<div class="pan" id="p-${esc(t.id)}" tabindex="-1"><small>${esc(t.nom)}</small>${c ? `<h2>${esc(c.nom)}</h2><p>${dates(c)}</p><div class="row">${c.s > w ? btn('avancer', 'Commencer dès maintenant', { x: t.id }) : btn('acquis', 'Acquis, je passe à la suite', { x: t.id }) + btn('encore', 'Pas encore, +1 semaine', { x: t.id })}</div>${l.at(-1) === c ? '' : `<p class="s" style="margin-top:10px">Fin de tout le parcours : ${esc(G.court(finE(l.at(-1))))}.</p>`}` : '<h2>Parcours terminé</h2>'}</div>`; }).join('')}</div>
+    <div class="g3">${tl.map(([t, l]) => { const c = l.find(x => !x.fait); return `<div class="pan" id="p-${esc(t.id)}" tabindex="-1"><small>${esc(t.nom)}</small>${c ? `<h2>${esc(c.nom)}</h2><p>${dates(c)}</p><div class="row">${c.s > w ? btn('avancer', 'Commencer dès maintenant', { x: t.id }) : btn('acquis', 'Acquis, je passe à la suite', { x: t.id }) + btn('encore', 'Pas encore, +1 semaine', { x: t.id })}</div>${c.suite || vus(l).at(-1) === c ? '' : `<p class="s" style="margin-top:10px">Fin de tout le parcours : ${esc(G.court(finE(vus(l).at(-1))))}.</p>`}` : '<h2>Parcours terminé</h2>'}</div>`; }).join('')}</div>
     ${P.suivi && !E.sansQuestions ? '<p class="s" style="margin-top:18px">Si tu vas plus vite, la limite de barrés reste la même : elle augmente avec les semaines, pas avec les leçons.</p>' : ''}
-    <h2>Mes leçons</h2>${tl.filter(([t]) => t.items.some(x => x.url)).map(([t, l]) => `<ul>${l.map(x => `<li id="l-${esc(x.id)}" tabindex="-1" style="align-items:center;flex-wrap:wrap"><span style="flex:1 1 240px"><b class="${x.fait ? 'ok' : ''}">${esc(x.nom)}</b><br><small>${esc(t.nom)}, ${x.fait || !x.sem ? 'acquis' : dates(x).replace('D', 'd')}${x.parties ? ', ' + (E.parties[x.id]?.length || 0) + ' partie' + (E.parties[x.id]?.length > 1 ? 's' : '') + ' sur ' + x.parties.length : ''}</small></span>${LECON(x.url)}</li>`).join('')}</ul>`).join('')}
+    <h2>Mes leçons</h2>${tl.filter(([t]) => t.items.some(x => x.url)).map(([t, l]) => `<ul>${vus(l).filter(x => !x.tampon).map(x => `<li id="l-${esc(x.id)}" tabindex="-1" style="align-items:center;flex-wrap:wrap"><span style="flex:1 1 240px"><b class="${x.fait ? 'ok' : ''}">${esc(x.nom)}</b><br><small>${esc(t.nom)}, ${x.fait || !x.sem ? 'acquis' : dates(x).replace('D', 'd')}${x.parties ? ', ' + (E.parties[x.id]?.length || 0) + ' partie' + (E.parties[x.id]?.length > 1 ? 's' : '') + ' sur ' + x.parties.length : ''}</small></span>${LECON(x.url)}</li>`).join('')}</ul>`).join('')}
     <h2>Contenu des séances</h2><p class="s">Les mots entre accolades, comme {lecon}, se remplissent tout seuls. Les étapes d’un bloc s’écrivent une par ligne : minutes | titre | consigne.</p>
     ${Object.entries(P.seances).map(([k, s]) => `<details id="d-${esc(k)}" ${ouverts.has('d-' + k) ? 'open' : ''}><summary>${esc(s.nom)}</summary>${s.blocs.map((b, i) => { const at = c => `data-s="${esc(k)}" data-i="${i}" data-c="${c}"`; return `<div class="ed"><input ${at('t')} value="${esc(b.t)}" aria-label="Nom du bloc"><input ${at('min')} type="number" min="0.5" max="90" step="0.5" value="${b.min}" aria-label="Minutes" ${b.serie ? 'disabled' : ''}>${b.type === 'bilan' ? '' : `<textarea ${at('d')} aria-label="Consigne">${esc(b.d)}</textarea>`}${b.pas ? `<textarea ${at('pas')} rows="${b.pas.length + 1}" aria-label="Étapes du bloc">${esc(b.pas.map(q => q.join(' | ')).join('\n'))}</textarea>` : ''}</div>${b.type === 'bilan' || s.aCote ? '' : `<div class="row" style="margin-bottom:18px">${btn('haut', 'Monter', { x: i, k, off: i ? null : 1 })}${btn('oter', 'Retirer', { x: i, k, off: s.blocs.length < 2 ? 1 : null })}</div>`}`; }).join('')}${s.aCote ? '' : btn('ajout', 'Ajouter un bloc', { k })}</details>`).join('')}`;
   },
@@ -409,7 +426,7 @@ const V = {
     <h2>Mode essai</h2><div class="pan">${ME?.on ? `<b>Activé${ME.fin ? ' jusqu’au ' + esc(G.court(G.plus(ME.fin, -1))) : ''}</b><p>Tout fonctionne, mais rien ne compte. En sortant, tu retrouves ton vrai suivi comme tu l’as laissé.</p><div class="row">${btn('sortirEssai', 'Sortir de l’essai')}</div>` : `<p>Pour découvrir l’appli ou une nouveauté sans laisser de traces. Tu pars d’une copie de ton suivi, et tu retrouves l’original en sortant.${lire('programme', null, 'essai.') ? ' Un nouvel essai remplace le précédent.' : ''}</p><div class="row">${btn('entrerEssai', 'Commencer un essai')}${lire('programme', null, 'essai.') ? btn('reprendreEssai', 'Reprendre le dernier essai') : ''}</div>`}</div>
     <h2>Dossier de pistes</h2><div class="pan">${dossier.etat === 'ok' ? `<b>« ${esc(dossier.nom)} »</b><p>${pluriel(dossier.pistes().length, 'piste')} trouvée${dossier.pistes().length > 1 ? 's' : ''}. ${manquants().length ? manquants().length + ' manquent pour les séances à venir.' : 'Rien ne manque pour les séances à venir.'}</p><div class="row">${btn('verifier', 'Relire le dossier')}${dossier.possible ? btn('dossier', 'Changer de dossier') : ''}</div>` : DOSSIER()}</div>
     <h2>Sauvegarde</h2><div class="pan"><p>Tes séances, réglages et boucles restent dans ce navigateur. Garde une copie de temps en temps, ou pour passer sur un autre appareil.${S.sauve ? ' Dernière copie : ' + esc(G.court(S.sauve)) + '.' : ''}${lire('programme', null, 'essai.') ? ' Elle contient ton vrai suivi et ton essai.' : ''}</p><div class="row">${btn('sauver', 'Télécharger une sauvegarde')}</div></div></div>
-    <div><h2>Programme</h2><div class="pan"><b>${esc(P.nom)}</b><p>Pour le trimestre suivant ou pour reprendre une sauvegarde, ouvre le fichier ici. Un nouveau programme garde ton journal.</p><label class="f"><span>${ME?.on ? 'Ouvrir une sauvegarde' : 'Ouvrir un programme ou une sauvegarde'}</span><input type="file" id="ouvre" accept=".json,application/json"></label>${erreur ? `<p role="alert">${esc(erreur)}</p>` : ''}${voir ? `<p><b>Cette sauvegarde remplacera ${voir.essai ? 'ton suivi et ton essai' : 'ton vrai suivi'}</b> : ${pluriel(voir.journal.length, 'séance')} au journal, contre ${lire('journal', [], '').length} maintenant${voir.essai ? (n => n ? `, et ${n} morceau${n > 1 ? 'x ajoutés' : ' ajouté'} dans l’essai` : '')(voir.essai.etat.perso?.length) : ''}.</p><div class="row">${btn('remplacer', 'Oui, remplacer')}${btn('garderIci', 'Non')}</div>` : ''}</div>
+    <div><h2>Programme</h2><div class="pan"><b>${esc(P.nom)}</b><p>Pour le trimestre suivant ou pour reprendre une sauvegarde, ouvre le fichier ici. Un nouveau programme garde ton journal.</p><label class="f"><span>${ME?.on ? 'Ouvrir une sauvegarde ou un complément' : 'Ouvrir un programme, un complément ou une sauvegarde'}</span><input type="file" id="ouvre" accept=".json,application/json"></label>${erreur ? `<p role="alert">${esc(erreur)}</p>` : ''}${voir ? `<p><b>Cette sauvegarde remplacera ${voir.essai ? 'ton suivi et ton essai' : 'ton vrai suivi'}</b> : ${pluriel(voir.journal.length, 'séance')} au journal, contre ${lire('journal', [], '').length} maintenant${voir.essai ? (n => n ? `, et ${n} morceau${n > 1 ? 'x ajoutés' : ' ajouté'} dans l’essai` : '')(voir.essai.etat.perso?.length) : ''}.</p><div class="row">${btn('remplacer', 'Oui, remplacer')}${btn('garderIci', 'Non')}</div>` : ''}</div>
     <h2>Son et affichage</h2><div class="pan"><div class="row">${btn('essai', 'Tester le son')}</div><p class="s">Tu dois entendre quatre coups. Sinon, vérifie la sortie son de l’appareil : ampli ou casque.</p>${Object.keys(photos).length ? `<label class="c"><input type="checkbox" data-reg="photos" ${S.photos ? 'checked' : ''}>Afficher mes photos</label>` : ''}${P.suivi ? `<label class="c"><input type="checkbox" data-reg="questions" ${E.sansQuestions ? '' : 'checked'}>Questions sur le confort et les barrés</label>` : ''}</div>
     ${proprefen() || screen.availWidth < 821 ? '' : `<h2>Fenêtre de l’appli</h2><div class="pan">${FENETRE()}</div>`}<h2>Raccourcis</h2><p class="s">Pendant la séance. Espace : le premier appui démarre le bloc, les suivants lancent ou arrêtent la vidéo, la piste ou le métronome. Pour une leçon, le jam avec ${esc(P.prof || 'le prof')} ou une pause, ils arrêtent et relancent le minuteur. Dans une tablature, espace la lance ou l’arrête, et F ouvre le mode jeu. N : bloc suivant. Flèches : bloc précédent ou suivant. M : métronome. + et − : tempo.</p></div></div>`;
   },
@@ -464,6 +481,7 @@ function cote(b, x) {
     const f = E.parties[x.id] || [], n = x.parties?.findIndex((_, i) => !f.includes(i));
     return `<div class="duo">${lecon(x)}${boutonTab(x, 'lecon')}</div>${x.parties ? `<div class="pan" style="margin-top:14px"><b>${n < 0 ? 'Toutes les parties sont vues' : 'À travailler : ' + esc(x.parties[n])}</b><p class="s">Coche une partie quand tu l’as vue.</p><div class="parties">${x.parties.map((p, i) => `<label class="c"><input type="checkbox" data-partie="${i}" data-k="${esc(x.id)}" ${f.includes(i) ? 'checked' : ''}>${esc(p)}</label>`).join('')}</div></div>` : ''}<div class="pan" style="margin-top:14px"><b>Où en es-tu sur cette leçon ?</b><div class="row" style="margin-top:10px">${niveau(b.k)}</div></div>${noteBloc(x.id)}`;
   }
+  if (b.type === 'technique') return x ? TECHNIQUE(b, x) : '';
   if (b.type === 'jam') return jouer(x, 'Choisis la partie Jam along et lance la vidéo. Le minuteur reste ici.', 'Ouvrir le jam à droite');
   if (b.type === 'chanson') {
     const l = (b.chansons || []).map(element).filter(Boolean), c = chansonDe(b);
@@ -558,7 +576,7 @@ function tete() {
 }
 metro.auTemps = i => { const b = document.querySelectorAll('.beats button'); b.forEach((x, k) => x.classList.toggle('on', k === i)); setTimeout(() => b[i]?.classList.remove('on'), 140); };
 metro.auTempo = v => { if (besoin.metro) { E.tempos[besoin.metro.k] = v; garder(); if ($('#bpm')) $('#bpm').textContent = v; } };
-const lancerMetro = () => { video.pause(); stopCompte(); audio.pause(); const { k, max } = besoin.metro; metro.demarrer(bpmDe(k, k === 'echauffement' ? bloc()?.clic || 60 : 60), S.metro, { ...S.accel, max }); };
+const lancerMetro = () => { video.pause(); stopCompte(); audio.pause(); const { k, max, d } = besoin.metro; metro.demarrer(bpmDe(k, d || 60), S.metro, { ...S.accel, max }); };
 const noterTempo = b => { if (b.x && b.bpm) { retenir(b.x, tempoDe(b)); if (cle(b.x) !== 'projet' && temp[b.f] === b) ((E.tabs[b.x] ||= {}).bpmP ||= {})[b.f] = tempoDe(b); garder(); } };
 
 /* ---------- Déroulé de la séance ---------- */
@@ -570,7 +588,7 @@ function compter() { const b = bloc(), r = reste() * 1000; if (R.over && b && ![
 function quitter() { if (fini()) return; compter(); const r = reste() * 1000; if (R.entame && !(R.vus ||= []).includes(R.i)) R.vus.push(R.i); (R.restes ||= {})[R.i] = R.entame && r > 1000 ? [r, R.total] : null; }
 function poser(i, debut) {
   metro.arreter(); stopCompte(); audio.pause(); fermerLecon(); ajuste = false; T = null;
-  Object.assign(R, { i, propre: 0, msg: '', phase: null, mode: 0, chanson: null, passage: null, entame: false, fin: null, over: false, extra: 0, compte: 0, dix: null, rester: false });
+  Object.assign(R, { i, propre: 0, msg: '', phase: null, mode: 0, chanson: null, passage: null, entame: false, fin: null, over: false, extra: 0, compte: 0, dix: null, rester: false, tenu: 0 });
   const b = bloc();
   if (!b || b.type === 'bilan') { R.reste = 0; eveil(false); if (aCote()) { J.push({ id: 's' + Date.now().toString(36), ts: Date.now(), jour: auj(), type: R.type, nom: R.nom, min: Math.max(1, Math.round(R.joue / 6e4)) }); R = null; vue = 'seance'; avis('Exercice noté.'); } garder(); rendre(1); return; }
   const g = R.restes?.[i]; R.total = g ? g[1] : duree(b); R.reste = R.base = g ? g[0] : R.total; R.entame = !!g; if (i && (E.auto && !debut || b.type === 'pause')) partir(); garder(); rendre(1);
@@ -579,7 +597,7 @@ function partir() { R.fin = Date.now() + R.reste; R.entame = true; }
 const ecrit = (s, t) => { const e = $(s); if (e) e.textContent = t; };
 function battre() {
   if (parti || !R || fini() || !$('#t')) return;
-  const b = bloc(), r = reste() * 1000;
+  const b = bloc(), r = reste() * 1000; tenir(b);
   if (R.fin && r <= 0) { compter(); carillon(); if (aCote()) { quitter(); poser(R.i + 1); return; } Object.assign(R, { fin: null, reste: 0, base: 0, over: true, extra: 0, compte: 0, dix: null, rester: false }); tic = calme0 = Date.now(); garder(); rendre(); return; }
   if (R.over) { depasser(); return; }
   const e = Math.max(0, R.total - r) / 1000;
@@ -649,6 +667,12 @@ async function ouvrirFichier(f) {
     if (f.size > 4e7) throw new Error('Ce fichier est trop gros.');
     let o; try { o = JSON.parse(await f.text()); } catch { throw new Error('Ce fichier est illisible.'); }
     if (o?.genre === 'sauvegarde') { for (const x of [o, o.essai].filter(Boolean)) { G.verifier(x.programme); if (!Array.isArray(x.journal) || !x.etat) throw new Error('Cette sauvegarde est incomplète.'); } if (P) voir = o; else await reprendre(o); }
+    else if (o?.genre === 'complement') {
+      if (!P) throw new Error('Ouvre d’abord ton programme, puis ce complément.');
+      garder(); const l = ['', 'essai.'].map(e => [e, lire('programme', null, e)]).filter(([, p]) => p).map(([e, p]) => [e, p, G.completer(p, o)]);
+      if (!l.every(([e, , q]) => ecrire('programme', q, e))) { l.forEach(([e, p]) => ecrire('programme', p, e)); throw new Error('Le navigateur refuse d’enregistrer ce complément. Rien n’a changé.'); }
+      charger(); vue = 'programme'; avis('« ' + String(o.nom) + ' » est ajouté à ton programme.');
+    }
     else { G.verifier(o); if (ME?.on) throw new Error('Sors d’abord du mode essai pour installer un programme.'); const neuf = !ME; ME ??= { on: false }; await installer(o); garderMode(); if (neuf && !J.length && avantDepart()) essaiDepart(); avis('Programme installé.'); vue = 'seance'; }
   } catch (e) { erreur = e.message; }
   rendre(!erreur && !voir);
@@ -701,6 +725,10 @@ duree(x) { compo = compo === +x ? 0 : +x; }, compose(i, k) { const m = compo || 
   detacher() { if (R?.fin) A.pause(); garder(); const c = screen, f = window.open(location.pathname + '?fenetre', 'guitare-appli', `popup=yes,left=${c.availLeft || 0},top=${c.availTop || 0},width=${c.availWidth},height=${c.availHeight}`); if (!f) avis('Le navigateur a bloqué la fenêtre. Autorise les fenêtres pop-up pour cette page, puis réessaie.'); },
   ouvrir(x) { if (screen.availWidth > 820 && (pleinEcran.matches || onglet)) { window.open(lien(x), '_blank', 'noopener'); avis('En plein écran, Chrome ouvre la leçon dans un onglet. Quitte le plein écran (Ctrl + Cmd + F) pour l’avoir à droite.'); return; } ouvrirLecon(x); }, fermer: () => fermerLecon(),
   questions() { E.sansQuestions = !E.sansQuestions; if (E.sansQuestions) avis('Questions retirées. Tu peux les remettre dans Réglages.'); },
+  tech(x) { metro.arreter(); bloc().item = x; Object.assign(R, { tenu: 0, propre: 0, msg: '' }); },
+  techSuite() {
+    const b = bloc(), id = element(b.item).parcours; photoE(); G.suivante(P, E, id, auj());
+  },
   repos(x) {
     const b = bloc(); E.repos[b.cle] = { k: +x, depuis: auj() }; b.serie.off = G.REPOS[+x]; b.min = G.minutes(b.serie); if (R.restes) R.restes[R.i] = null; poser(R.i, 1);
   },
@@ -721,7 +749,7 @@ duree(x) { compo = compo === +x ? 0 : +x; }, compose(i, k) { const m = compo || 
   tabVit(x) { const p = sourceTab(), m = moteur(), v = Math.max(20, Math.min(300, pasTempo(m.bpm || 60, +x, p?.bpm || gp.tempo || 60))); if (cle(T.id) === 'projet') { if (T.passage) boucle(T.passage).bpm = v; else retenir(T.id, v); reglerTab(); return; } if (p) (memoTab().bpmP ||= {})[p.f] = Math.min(p.bpm * 2, Math.max(p.bpm * .4, v)); else memoTab().bpm = v; if (p) pisteB(element(T.id), p.f).vit = memoTab().bpmP[p.f] / p.bpm; reglerTab(); if (T.passage) boucle(T.passage).bpm = gp.bpm; }, tabCale(x) { const c = memoTab().cale?.[sourceTab()?.f]; if (c) c.d = Math.round(((c.d || 0) + +x) * 100) / 100; reglerTab(); }, tabPlein() { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => avis('Le navigateur refuse le plein écran.')); }, tabDuree(x) { const f = docTab(), o = optionsTab(f); (memoTab().duree ||= {})[f.nom] = Math.max(20, Math.min(1800, Math.round((o.duree || 180) * x))); reglerTab(); },
   tabZoom(x) { const f = docTab(), g = genre(f), z = memoTab().zoom ||= {}; z[g] = Math.round(Math.max(.5, Math.min(2, (z[g] || 1) + +x)) * 10) / 10; reglerTab(); },
   tabMarque(x) { const f = docTab().nom, m = memoTab().marques ||= {}; if (x === '2') delete m[f]; else { const v = [...(m[f] || [0, 1])]; if (x === '0') v[0] = pdf.p; else v[1] = Math.min(1, pdf.p); if (v[1] - v[0] < .02) { avis('La fin doit être plus bas que le début.'); return; } m[f] = v; avis(x === '0' ? 'Début enregistré.' : 'Fin enregistrée.'); } reglerTab(); if (x === '2') pdf.debut(); },
-  batt(x) { S.metro.batt = x === '1'; if (metro.marche) lancerMetro(); }, metro() { metro.marche ? metro.arreter() : lancerMetro(); }, bpm(x) { const { k } = besoin.metro, v = Math.max(30, Math.min(260, (metro.marche ? metro.bpm : bpmDe(k, bloc()?.clic || 60)) + +x)); delete audela[k]; E.tempos[k] = v; if (metro.marche) metro.bpm = v; if (R) { R.propre = 0; R.msg = ''; } },
+  batt(x) { S.metro.batt = x === '1'; if (metro.marche) lancerMetro(); }, metro() { metro.marche ? metro.arreter() : lancerMetro(); }, bpm(x) { const { k, d } = besoin.metro, v = Math.max(30, Math.min(260, (metro.marche ? metro.bpm : bpmDe(k, d || 60)) + +x)); delete audela[k]; E.tempos[k] = v; if (metro.marche) metro.bpm = v; if (R) { R.propre = 0; R.msg = ''; } },
   partieNeuve() { const b = courant(); partie = { id: proprio(b), a: Math.round(video.t * 10) / 10, v: b.v, vit: b.vit, de: b.id }; ajuste = false; }, partieNon() { partie = null; },
   /* On reste sur le passage en cours, pour marquer la suite sans perdre sa place. */
   partieNom(x) {
@@ -734,7 +762,7 @@ duree(x) { compo = compo === +x ? 0 : +x; }, compose(i, k) { const m = compo || 
   delier(x, k) { E.docs[k] = (E.docs[k] || []).filter(n => n !== x); const m = E.perso.find(y => y.id === k); if (m) m.pistes = (m.pistes || []).filter(p => p.f !== x); },
   tap() { reveiller(); const v = taper(); if (v) { E.tempos[besoin.metro.k] = Math.max(30, Math.min(260, v)); if (metro.marche) metro.bpm = E.tempos[besoin.metro.k]; } },
   accent(x) { const a = S.metro.accents; a[x] = ((a[x] ?? 1) + 2) % 3; }, sub(x) { S.metro.sub = +x; if (metro.marche) lancerMetro(); }, dec(x) { S.metro.decompte = +x; },
-  propre() { const { k, max } = besoin.metro, v = bpmDe(k); if (++R.propre < 3) { R.msg = ''; return; } R.propre = 0; if (max < 220 && v >= max) R.msg = 'Tempo de l’étape atteint. Reste à ' + v + ' et soigne le son.'; else { E.tempos[k] = Math.min(max, v + 5); if (metro.marche) metro.bpm = E.tempos[k]; R.msg = 'Trois de suite : on passe à ' + E.tempos[k] + '.'; } },
+  propre() { const { k, max, d } = besoin.metro, v = bpmDe(k, d || 60); if (++R.propre < 3) { R.msg = ''; return; } R.propre = 0; if (max < 220 && v >= max) R.msg = 'Tempo de l’étape atteint. Reste à ' + v + ' et soigne le son.'; else { E.tempos[k] = Math.min(max, v + 5); if (metro.marche) metro.bpm = E.tempos[k]; R.msg = 'Trois de suite : on passe à ' + E.tempos[k] + '.'; } },
   rate() { R.propre = 0; R.msg = 'On repart de zéro, au même tempo.'; },
   lire() { const b = courant(); metro.arreter(); if (compte) return stopCompte(); if (L().joue) return L().pause(); if (besoin.yt) return video.jouer(); if (!audio.el) return; noterTempo(b);
     if (S.decomptePiste && b.bpm) { const c = compte = decompter(tempoDe(b), 4); c.attendre.then(ok => { if (compte === c) compte = null; if (ok && besoin.mp3 === b) audio.jouer()?.catch(() => {}); else rendre(); }); } else audio.jouer()?.catch(() => {}); },
@@ -749,7 +777,7 @@ duree(x) { compo = compo === +x ? 0 : +x; }, compose(i, k) { const m = compo || 
   }, voirP(x) { bouclier = { x }; vue = 'passage'; ajuste = false; },
   acquisB(x) { const b = boucle(x); b.acquis = !b.acquis; }, extra(x) { E.extras = E.extras.includes(x) ? E.extras.filter(y => y !== x) : [...E.extras, x]; }, supprB(x) { if (confirme !== x) { confirme = x; return; } const E0 = boucle(x); E.boucles = E.boucles.filter(y => y.id !== x); E.extras = E.extras.filter(y => y !== x); const par = bouclier && !T && E0?.part && entiere(E0.part); bouclier = par ? { id: par.id } : null; if (R?.passage === x) R.passage = null; if (T) { T.passage = null; gp.aller(gp.partie); } else if (vue === 'passage' && !bouclier) vue = fiche ? 'fiche' : 'repertoire'; },
   acquis(x) { photoE(); const c = G.acquis(P, E, x, auj()), f = G.aFaire(P, E, x); msg = c ? `${c.nom} : acquis. ${f ? 'La suite commence le ' + G.court(G.debutSemaine(P, f.s)) + '.' : 'Parcours terminé.'}` : ''; },
-  encore(x) { photoE(); const c = G.encore(P, E, x); msg = c ? c.nom + ' : une semaine de plus, la suite est décalée.' : ''; }, avancer(x) { photoE(); const c = G.avancer(P, E, x, auj()); msg = c ? c.nom + ' : tu peux commencer.' : ''; },
+  encore(x) { photoE(); const c = G.encore(P, E, x, 1); msg = c ? c.nom + ' : une semaine de plus, la suite est décalée.' : ''; }, avancer(x) { photoE(); const c = G.avancer(P, E, x, auj()); msg = c ? c.nom + ' : tu peux commencer.' : ''; },
   sans() { photoE(); G.semaineSans(P, E, auj()); msg = 'Tout est décalé d’une semaine.'; }, defaire() { if (hist.length) { Object.assign(E, JSON.parse(hist.pop())); msg = 'Annulé.'; } },
   haut(x, k) { modif(p => { const b = p.seances[k].blocs; [b[x - 1], b[x]] = [b[x], b[x - 1]]; }); }, oter(x, k) { modif(p => p.seances[k].blocs.splice(x, 1)); }, ajout(_, k) { modif(p => { const b = p.seances[k].blocs, i = b.at(-1).type === 'bilan' ? b.length - 1 : b.length; b.splice(i, 0, { t: 'Nouveau bloc', min: 5, d: '' }); }); },
   bsem(x) { bSem = G.plus(bSem || G.lundi(auj()), +x); }, async copier() { try { await navigator.clipboard.writeText(resume()); avis('Bilan copié. Colle-le dans ta discussion avec Claude.'); } catch { avis('Le navigateur refuse la copie.'); } },
@@ -768,7 +796,7 @@ const OPT = {
 /* Ce qui est noté d'office pour une séance : jour, temps joué, tempos. */
 function noter() {
   const mo = R.blocs.find(b => b.type === 'morceau'), tempos = {};
-  const suivis = new Set(R.blocs.flatMap(b => [b.type === 'morceau' && b.item, b.cle, b.type === 'jam' && b.item, ...(b.type === 'chanson' ? b.chansons : [])]).filter(Boolean)); for (const k of suivis) if (E.tempos[k] && (k === mo?.item || (R.temps?.[k] || 0) >= 6e4 || E.tempos[k] !== R.tempos0[k])) tempos[k] = E.tempos[k];
+  const suivis = new Set(R.blocs.flatMap(b => [b.type === 'morceau' && b.item, b.cle, ['jam', 'technique'].includes(b.type) && b.item, ...(b.type === 'chanson' ? b.chansons : [])]).filter(Boolean)); for (const k of suivis) if (E.tempos[k] && (k === mo?.item || (R.temps?.[k] || 0) >= 6e4 || E.tempos[k] !== R.tempos0[k])) tempos[k] = E.tempos[k];
   return { id: 's' + Date.now().toString(36), ts: Date.now(), jour: G.jour(R.debut), type: R.type, nom: R.nom, ...(R.tient ? { tient: R.tient } : {}), min: Math.round(R.joue / 6e4), tempos, temps: Object.fromEntries(Object.entries(R.temps || {}).filter(([, v]) => v >= 3e4).map(([k, v]) => [k, Math.round(v / 6e3) / 10])) };
 }
 /* Après la date de départ, un essai oublié est rappelé avant de lancer une séance. */

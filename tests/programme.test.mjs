@@ -57,7 +57,7 @@ test('séance composée : durée exacte, limites et choix', () => {
 test('leçon de solo plus claire et repos de 30 secondes, sauf si réécrits', () => {
   const pas = () => [[3, 'Regarde', 'Choisis une seule phrase.'], [12, 'Joue la phrase', 'En boucle, lentement.']], dc = off => ({ type: 'exercice', cle: 'dc', min: 8, serie: { on: 60, off, n: 4 } });
   const Q = { maj: 1, seances: { a: { blocs: [{ min: 15, pas: pas() }, dc(60)] }, b: { blocs: [{ min: 15, pas: [[3, 'Regarde', 'Le mien.'], pas()[1]] }, dc(45)] } } };
-  assert.ok(G.alleger(Q)); const [x, d] = Q.seances.a.blocs, [y, e] = Q.seances.b.blocs; assert.match(x.pas[0][1], /2 à 4 mesures/); assert.equal(x.pas[1][0], 12); assert.deepEqual([d.serie.off, d.min], [30, 6]); assert.equal(y.pas[0][2], 'Le mien.'); assert.equal(e.serie.off, 45); assert.equal(G.alleger(Q), false);
+  assert.ok(G.alleger(Q)); const [x, d] = Q.seances.a.blocs, [y, e] = Q.seances.b.blocs; assert.match(x.pas[0][1], /2 à 4 mesures/); assert.equal(x.pas[1][0], 12); assert.deepEqual([d.serie.off, d.min], [30, 5.5]); assert.equal(y.pas[0][2], 'Le mien.'); assert.equal(e.serie.off, 45); assert.equal(G.alleger(Q), false);
 });
 test('repos plus court : deux semaines sans gêne, un cran en arrière sinon', () => {
   const Q = structuredClone(P); Q.seances.q.blocs.push({ t: 'x', type: 'exercice', cle: 'dc', min: 6, serie: { on: 60, off: 30, n: 4 } });
@@ -65,4 +65,11 @@ test('repos plus court : deux semaines sans gêne, un cran en arrière sinon', (
   assert.equal(prop(J, '2027-01-17'), null); assert.equal(prop(J, '2027-01-18'), 1); assert.equal(prop(J.slice(1), '2027-01-25'), null); assert.equal(prop([...J, s('2027-01-16', 1)], '2027-01-18'), null); assert.equal(prop(J.map(x => ({ ...x, confort: undefined })), '2027-01-18'), null);
   E.repos.dc = { k: 1, depuis: '2027-01-18' }; assert.equal(prop(J, '2027-01-19'), null); const b = () => G.preparer(Q, E, [], '2027-01-19', 'q').at(-1); assert.deepEqual([b().serie.off, b().min], [15, 5]);
   E.repos.dc.k = 2; assert.deepEqual([b().serie.off, b().min], [0, 4]); assert.ok(G.rallonger(E, '2027-01-20')); assert.equal(E.repos.dc.k, 1); assert.equal(E.repos.dc.depuis, '2027-01-20'); assert.equal(Q.seances.q.blocs.at(-1).serie.off, 30);
+});
+test('exercice technique : suite immédiate, rattrapage seulement s’il sert', () => {
+  const it = (id, o) => ({ id, nom: id, sem: 1, ...o }), C = { format: 1, genre: 'complement', nom: 'T', parcours: [{ id: 'technique', nom: 'T', depart: 0, items: [it('t1'), it('t2'), it('tr', { tampon: true }), it('t3'), it('t4', { suite: true })] }], blocs: [{ seance: 'p', bloc: { t: 'Technique : {technique}', type: 'technique', k: 'technique', min: 4.5, d: 'x' } }] };
+  const Q = G.completer(P, C), act = (E, j) => G.actif(Q, E, 'technique', j).id; assert.equal(P.parcours.length, 2); assert.equal(G.completer(Q, C).seances.p.blocs.length, 3); assert.equal(Q.seances.p.blocs[0].min, 4.5);
+  let E = G.etatNeuf(); assert.equal(act(E, '2027-01-05'), 't1'); assert.equal(G.suivante(Q, E, 'technique', '2027-01-05').id, 't1'); assert.equal(act(E, '2027-01-05'), 't2'); G.suivante(Q, E, 'technique', '2027-01-06'); assert.equal(act(E, '2027-01-06'), 't3');
+  E = G.etatNeuf(); G.suivante(Q, E, 'technique', '2027-01-08'); G.normaliser(Q, E, '2027-01-12'); G.suivante(Q, E, 'technique', '2027-01-12'); assert.equal(act(E, '2027-01-12'), 't2'); assert.equal(act(E, '2027-01-18'), 'tr'); G.normaliser(Q, E, '2027-01-25'); assert.equal(act(E, '2027-01-25'), 't3');
+  E = G.etatNeuf(); G.normaliser(Q, E, '2027-01-12'); assert.equal(act(E, '2027-01-12'), 't1'); assert.equal(G.etapes(Q, E, 'technique').find(x => x.id === 'tr').sem, 0); assert.equal(G.preparer(Q, E, [], '2027-01-12', 'p')[0].t, 'Technique : t1');
 });
