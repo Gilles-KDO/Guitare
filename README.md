@@ -9,7 +9,7 @@ Tout reste sur l'appareil. Le programme, les photos et les liens viennent d'un f
 - `js/programme.js` : dates, parcours, séance du jour, bilan (sans écran, testé)
 - `js/app.js` : écrans et actions
 - `js/son.js` : métronome et signaux ; `js/batterie.js` : styles de batterie ; `js/caler.js` : calage d'une tablature sur un MP3 ; `js/lecteurs.js` : MP3 et YouTube ; `js/fichiers.js` : dossier de pistes
-- `js/tablature.js` : tablatures Guitar Pro et PDF ; `vendor/` : alphaTab (MPL-2.0, police Bravura OFL, sons GeneralUser GS) et pdf.js (Apache-2.0), avec leurs licences. Le logo alphaTab affiché dans la partition doit rester visible.
+- `js/tablature.js` : tablatures Guitar Pro et PDF ; `vendor/` : alphaTab (MPL-2.0, police Bravura OFL, sons GeneralUser GS), guitares enregistrées (`vendor/guitares`, tonejs-instruments, CC BY 3.0) et pdf.js (Apache-2.0), avec leurs licences. Le logo alphaTab affiché dans la partition doit rester visible.
 - `js/base.js` : stockage et dessin de l'écran
 
 Couleurs des boutons : rouge pour lancer, crème pour le choix en cours, vert pour la vitesse, bleu pour les passages. « Je joue avec » (piste, guitare du fichier, vidéo du cours, silence) est partagé entre un bloc et sa tablature. À la fin d'un bloc, rien ne se coupe : le temps en plus est compté.

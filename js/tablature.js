@@ -47,6 +47,19 @@ export function mesuresEtape(l, i, nom = '') {
 function barresJam(score, c) { const p = parties(nommees(score)), j = p.find(s => /jam\s*along/i.test(s.nom)); return c.masterBars.filter(b => b.masterBar.index >= (j?.de || 0)); }
 const nommees = s => s.masterBars.map((m, i) => ({ i, nom: m.section && (m.section.text || m.section.marker) }));
 
+let _b; const banque = () => _b ||= fetch(V + 'guitares/guitares.sf3').then(r => { if (!r.ok) throw new Error('banque de guitares'); return r.arrayBuffer(); }).then(b => new Uint8Array(b)).catch(e => { _b = null; throw e; });
+/* Sons proposés, avec leur programme MIDI. Les guitares enregistrées (vendor/guitares) prennent la place des programmes 25 et 27 de la banque d'origine. */
+export const SONS = { folk: ['Folk', 25], claire: ['Électrique claire', 27], saturee: ['Électrique saturée', 29] };
+/* Donne aux pistes de guitare le son choisi, et gratte les accords : les cordes partent l'une après l'autre, vers le bas sur le temps, vers le haut à contretemps. */
+export function guitares(m, score, son) {
+  const prog = (SONS[son] || SONS.folk)[1], c = new Set(score.tracks.filter(t => !t.staves[0].isPercussion && t.staves[0].tuning?.length >= 6).flatMap(t => [t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel])), l = {};
+  for (const e of m.events) {
+    if (!c.has(e.channel)) continue;
+    if (e.type === 0xC0) e.program = prog; else if (e.type === 0xB0 && e.controller === 0) e.value = 0; else if (e.type === 0x90 && e.noteVelocity) (l[e.channel + '|' + e.tick] ||= []).push(e);
+  }
+  for (const a of Object.values(l)) { if (a.length < 3) continue; const haut = a[0].tick % 960 >= 400 && a[0].tick % 960 <= 560; a.sort((x, y) => haut ? y.noteKey - x.noteKey : x.noteKey - y.noteKey).forEach((e, i) => { e.tick += i * (haut ? 9 : 13); if (haut) e.noteVelocity = Math.round(e.noteVelocity * .85); }); }
+  const rang = new Map(m.events.map((e, i) => [e, i])); m.events.sort((x, y) => x.tick - y.tick || rang.get(x) - rang.get(y));
+}
 export const gp = {
   type: 'gp', api: null, cle: null, hote: null, pret: false, joue: false, liste: [], partie: -1, choisi: false, tempo: 0, bpm: 0, erreur: '', auBouger: null, chargement: 0,
   async installer(h, cle, fichier, o) {
@@ -60,6 +73,7 @@ export const gp = {
       });
       api.error.on(e => { if (!ici() || this.pret) return; console.warn(e); this.erreur = 'Ce fichier Guitar Pro ne s’ouvre pas.'; this.auBouger?.(); });
       api.scoreLoaded.on(s => { if (!ici()) return; this.score = s; this.tempo = o.piste?.bpm || Math.round(s.tempo); this.liste = parties(nommees(s)); if (o.piste) { const j = this.liste.findIndex(x => /jam\s*along/i.test(x.nom)); if (j > 0) this.liste = this.liste.slice(j); } this.partie = choisirPartie(this.liste, o.contexte, o.partie); this.bpm = o.bpm || this.tempo; });
+      if (!o.piste) { this.son = o.guitare || 'folk'; let ajoutee = false; api.midiLoad.on(m => { try { guitares(m, api.score, this.son); } catch (e) { console.warn(e); } }); api.soundFontLoaded.on(async () => { if (ajoutee) return; ajoutee = true; try { const b = await banque(); if (ici()) api.loadSoundFont(b, true); } catch (e) { console.warn(e); } }); }
       api.playerReady.on(() => { if (!ici() || this.pret) return; this.pret = true; this.regler(o); const m = o.mesures || (o.secondes && this.t ? this.barresDe(...o.secondes) : o.etape && mesuresEtape(this.liste, api.tickCache.masterBars.map(b => b.masterBar.index), o.etape)); if (!m) this.aller(this.partie); else { this.choisirMesures(m); this.choisi = !o.mesures; const k = this.liste.findIndex(s => s.de === m[0] && s.a === m[1]); this.partie = k < 0 ? -2 : k; } this.auBouger?.(); });
       api.soundFontLoad.on(e => { if (ici()) { const p = e.total ? Math.round(e.loaded / e.total * 100) : 0; if (p !== this.chargement) { this.chargement = p; this.auBouger?.(); } } });
       api.playerStateChanged.on(e => { if (!ici()) return; const j = e.state === 1; if (j !== this.joue) { this.joue = j; this.auBouger?.(); } });
@@ -85,6 +99,7 @@ export const gp = {
   regler(o) {
     const a = this.api; if (!a) return; if (o.bpm) this.bpm = o.bpm;
     this.tours = 0; a.playbackSpeed = this.bpm / (this.tempo || this.bpm); a.isLooping = !!o.boucle; this.dec = o.decompte; if (this.piste) this.decal = o.piste?.cale?.d || 0;
+    if (!this.piste && o.guitare && o.guitare !== this.son) { this.son = o.guitare; let charge = false; const p = a.playbackRange, t = a.tickPosition, joue = a.playerState === 1, off = a.midiLoaded.on(() => { if (!charge) return; off(); a.playbackRange = p; a.tickPosition = t; if (joue) a.play(); }); a.pause(); charge = true; a.loadMidiForScore(); }
     if (!this.piste) { a.countInVolume = o.decompte ? 1 : 0; a.metronomeVolume = o.metro ? .8 : 0; }
     if (this.score && !this.piste) a.changeTrackVolume(this.score.tracks, o.son === false ? 0 : 1);
     if (o.zoom && a.settings.display.scale !== o.zoom) { a.settings.display.scale = o.zoom; a.updateSettings(); a.render(); }

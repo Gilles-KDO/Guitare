@@ -1,0 +1,7 @@
+guitares.sf3 : "Guitare folk" and "Guitare claire"
+
+Built from the guitar-acoustic and guitar-electric samples of tonejs-instruments
+(https://github.com/nbrosowsky/tonejs-instruments), by Nicholaus P. Brosowsky,
+licensed under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
+Original recordings: University of Iowa (acoustic), Karoryfer (electric).
+Changes: trimmed, resampled to 32 kHz, volume-matched, faded out, tuned, encoded as Ogg Vorbis.

@@ -89,19 +89,30 @@ export function barres(P, E, J, j, type) {
   if (J.some(x => ecart(x.jour, j) === 1 && x.barre)) return non('Aucun barré aujourd’hui : tu en as fait hier.');
   return { ok: true, txt: 'Barrés : ' + max + ' minutes au plus sur toute la séance, avec des pauses.' };
 }
-/* Les morceaux ajoutés et cochés « À travailler en séance » passent devant les chansons du programme. */
-const aJouer = (P, E) => [...(E.perso || []).filter(m => m.seance), ...P.chansons];
-export function preparer(P, E, J, j, type) {
-  const n = principales(P, J).length, c = aJouer(P, E), ph = phase(P, E, j), b = barres(P, E, J, j, type), cours = {};
+/* ---- Chansons proposées : le statut décide ---- */
+export const statutDe = (E, c) => c && (E.chansons?.[c.id]?.statut || c.statut || 'cours');
+/* Acoustique ou électrique : le choix fait dans la fiche, sinon le code du cours. Vide quand on ne sait pas. */
+export const guitareDe = (E, c) => { const n = [c.code, c.id, ...(c.pistes || []).map(p => p.f), ...E.docs?.[c.id] || []].find(x => /^(PAC|PEL|SD)/.test(x || '')); return E.sons?.[c.id] || (n ? n.startsWith('PAC') ? 'acoustique' : 'electrique' : ''); };
+const RANGS = ['revoir', 'cours', 'acquis'];
+/* À revoir, puis En cours, puis Acquis, et dans chaque statut la moins récemment jouée d'abord. « À démarrer » n'est jamais proposé, et une chanson à filmer en entier doit être acquise ou à revoir. Les chansons déjà prises plus tôt dans la séance passent après. */
+function aJouer(P, E, J, s, x, prises) {
+  const filmee = /film|en entier/i.test(x.t), aco = /acoustique/i.test(s.nom || ''), vu = c => Math.max(0, ...J.filter(e => e.temps?.[c.id]).map(e => e.ts || 0));
+  return [...P.chansons, ...E.perso || []].map(c => ({ c, r: RANGS.indexOf(statutDe(E, c)), v: vu(c), p: prises.has(c.id) }))
+    .filter(o => o.r >= 0 && !(filmee && o.r === 1) && !(aco && guitareDe(E, o.c) === 'electrique')).sort((a, b) => a.p - b.p || a.r - b.r || a.v - b.v).map(o => o.c);
+}
+export function preparer(P, E, J, j, type, prises = new Set()) {
+  const ph = phase(P, E, j), b = barres(P, E, J, j, type), cours = {};
   for (const t of P.parcours) cours[t.id] = actif(P, E, t.id, j);
-  const ch = c.length ? [c[n % c.length], c[(n + 1) % c.length]] : [];
-  const mots = { ...Object.fromEntries(Object.entries(cours).map(([k, x]) => [k, x?.nom || ''])), chanson: ch[0]?.nom || 'au choix', chanson2: ch[1]?.nom || 'au choix' };
+  const mots = { ...Object.fromEntries(Object.entries(cours).map(([k, x]) => [k, x?.nom || ''])) };
   const met = t => String(t ?? '').replace(/\{(\w+)\}/g, (a, k) => mots[k] ?? a);
   const bl = clone(P.seances[type].blocs).map(x => {
+    if (x.type === 'chanson') {
+      const c = x.fixe ? [x.fixe] : aJouer(P, E, J, P.seances[type], x, prises), n = Math.min(c.length, x.pas?.length > 1 ? 2 : 1); x.chansons = x.fixe ? c : c.map(y => y.id); x.chansons.slice(0, n).forEach(k => prises.add(k));
+      mots.chanson = c[0]?.nom || 'au choix'; mots.chanson2 = c[1]?.nom || mots.chanson;
+    }
     x.t = met(x.t); x.d = met(x.d); x.pas?.forEach(q => { q[1] = met(q[1]); q[2] = met(q[2]); });
     if (x.k) { x.item = cours[x.k]?.id; const m = ph.notes?.[x.item]; if (m && x.type !== 'jam') x.d += ' ' + m; if (x.k === 'one' && ph.debut && P.premiersJours) premiers(P, J, j, x); }
     if (x.type === 'technique' && !cours[x.k]?.tampon && !J.some(e => e.temps?.[x.item])) x.d = x.min < 4 ? 'Première fois : découvre l’exercice, très lentement.' : 'Première fois : regarde la leçon, puis joue très lentement pour comprendre l’exercice.';
-    if (x.type === 'chanson') x.chansons = (x.fixe ? [x.fixe] : x.pas?.length > 1 ? ch.map(y => y.id) : c.map(y => y.id));
     if (x.type === 'reprendre' && aReprendre(J)) x.d = 'À reprendre : ' + aReprendre(J) + '. ' + x.d;
     return reposer(E, x);
   });
@@ -124,10 +135,10 @@ export function durees(P, E, J, j, type) {
 }
 /* Passages demandés d'abord, puis ce qui n'a pas été joué depuis le plus longtemps. L'ordre et les limites de la séance prévue sont gardés. */
 export function composer(P, E, J, j, type, duree) {
-  const src = sources(P, E, J, j, type), prises = duree > total(preparer(P, { ...E, extras: [] }, J, j, type)) + 2 ? src : [type], tout = prises.flatMap((s, i) => preparer(P, i ? { ...E, extras: [] } : E, J, j, s));
+  const src = sources(P, E, J, j, type), prises = duree > total(preparer(P, { ...E, extras: [] }, J, j, type)) + 2 ? src : [type], deja = new Set(), tout = prises.flatMap((s, i) => preparer(P, i ? { ...E, extras: [] } : E, J, j, s, deja));
   const chauffe = src.flatMap(s => P.seances[s].blocs).find(x => x.type === 'echauffement'), pause = tout.find(x => x.type === 'pause'), rep = aReprendre(J);
   const vu = x => Math.max(0, ...J.filter(e => (x.chansons || [boucleDe(E, x)?.x || x.item]).some(k => e.temps?.[k])).map(e => e.ts || 0));
-  let l = tout.filter(x => !HORS.includes(x.type) && (!court1(x) || duree >= 30)); const places = duree < 15 ? 1 : duree < 25 ? 2 : duree < 40 ? 3 : 4;
+  let l = tout.filter(x => !HORS.includes(x.type) && (!court1(x) || duree >= 30)); if (l.some(x => x.type !== 'chanson' || x.chansons.length)) l = l.filter(x => x.type !== 'chanson' || x.chansons.length); const places = duree < 15 ? 1 : duree < 25 ? 2 : duree < 40 ? 3 : 4;
   if (rep && places > 1 && !l.some(x => x.type === 'reprendre')) l.push({ t: 'Passage à reprendre', type: 'reprendre', min: 5, d: 'À reprendre : ' + rep });
   const demandes = l.filter(x => x.type === 'boucle' || x.type === 'reprendre' && rep).slice(0, places > 1 ? places - 1 : 1), autres = l.filter(x => x.type !== 'boucle' && !demandes.includes(x)).map((x, i) => [x, vu(x), i]).sort((a, b) => court1(a[0]) - court1(b[0]) || a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
   const garde = new Set([...demandes, ...autres].slice(0, places)); l = l.filter(x => garde.has(x));
@@ -136,7 +147,6 @@ export function composer(P, E, J, j, type, duree) {
   l.forEach((x, i) => {
     if (x.type === 'chanson' && x.pas?.length > 1 && mins[i] < 12) { delete x.pas; x.t = 'Une chanson du répertoire'; x.d = 'Choisis-la et joue-la en entier.'; }
     x.pas?.forEach(q => q[0] *= mins[i] / x.min); x.min = mins[i];
-    if (x.chansons?.length > 1 && !x.pas) { const v = k => E.chansons[k]?.statut === 'revoir' ? 0 : 1; x.chansons.sort((a, c) => v(a) - v(c)); }
   });
   if (ech) { ech.pas?.forEach(q => q[0] *= e / ech.min); ech.min = e; }
   if (r) { const i = l.findIndex(x => tout.indexOf(x) > tout.indexOf(pause)); l.splice(i < 1 ? l.length - 1 : i, 0, clone(pause)); }
@@ -226,4 +236,4 @@ export function raccourci(P, E, J, j, cle) {
 export function rallonger(E, j) { let v = false; for (const o of Object.values(E.repos ||= {})) { if (o.k) { o.k--; v = true; } o.depuis = j; } return v; }
 /* Passages ajustés ou créés pendant un essai, à proposer en sortant. */
 export const passagesChanges = (essai, vrai) => essai.boucles.filter(b => { const v = vrai.boucles.find(y => y.id === b.id); return !v || v.a !== b.a || v.b !== b.b || v.nom !== b.nom; });
-export const etatNeuf = () => ({ items: {}, dep: {}, decal: 0, tempos: {}, notes: {}, parties: {}, assoc: {}, chansons: {}, tabs: {}, docs: {}, perso: [], buts: {}, repos: {}, boucles: [], extras: [], bilansVus: {}, sansQuestions: false, auto: false });
+export const etatNeuf = () => ({ items: {}, dep: {}, decal: 0, tempos: {}, notes: {}, parties: {}, assoc: {}, chansons: {}, sons: {}, tabs: {}, docs: {}, perso: [], buts: {}, repos: {}, boucles: [], extras: [], bilansVus: {}, sansQuestions: false, auto: false });

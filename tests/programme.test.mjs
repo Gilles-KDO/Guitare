@@ -73,3 +73,14 @@ test('exercice technique : suite immédiate, rattrapage seulement s’il sert', 
   E = G.etatNeuf(); G.suivante(Q, E, 'technique', '2027-01-08'); G.normaliser(Q, E, '2027-01-12'); G.suivante(Q, E, 'technique', '2027-01-12'); assert.equal(act(E, '2027-01-12'), 't2'); assert.equal(act(E, '2027-01-18'), 'tr'); G.normaliser(Q, E, '2027-01-25'); assert.equal(act(E, '2027-01-25'), 't3');
   E = G.etatNeuf(); G.normaliser(Q, E, '2027-01-12'); assert.equal(act(E, '2027-01-12'), 't1'); assert.equal(G.etapes(Q, E, 'technique').find(x => x.id === 'tr').sem, 0); assert.equal(G.preparer(Q, E, [], '2027-01-12', 'p')[0].t, 'Technique : t1');
 });
+
+test('les chansons proposées dépendent de leur statut et de la guitare', () => {
+  const x = (t, o = {}) => ({ t, type: 'chanson', min: 5, d: '{chanson}', ...o }), Q = { ...P, chansons: [{ id: 'PAC_1', nom: 'A', statut: 'acquis' }, { id: 'PAC_2', nom: 'B', statut: 'acquis' }, { id: 'PEL_3', nom: 'C', statut: 'acquis' }], seances: { ...P.seances, aco: { nom: 'Acoustique et chant', blocs: [x('Deux chansons', { min: 20, pas: [[10, '{chanson}', ''], [10, '{chanson2}', '']] }), x('Une chanson en entier, filmée')] }, co: { nom: 'Courte', blocs: [x('Une chanson')] }, fx: { nom: 'Fixe', blocs: [x('F', { fixe: 'PAC_1' })] } } };
+  const E = { ...G.etatNeuf(), perso: [{ id: 'p1', nom: 'D', statut: 'neuf' }] }, J = [{ jour: '2027-01-04', ts: 5, type: 'co', min: 5, temps: { PAC_1: 5 } }], l = s => G.preparer(Q, E, J, '2027-01-05', s);
+  assert.deepEqual(l('co')[0].chansons, ['PAC_2', 'PEL_3', 'PAC_1']); assert.equal(l('co')[0].d, 'B');
+  assert.deepEqual(l('aco')[0].pas.map(q => q[1]), ['B', 'A']); assert.deepEqual(l('aco')[1].chansons, ['PAC_2', 'PAC_1']);
+  E.chansons = { p1: { statut: 'cours' }, PAC_1: { statut: 'revoir' }, PEL_3: { statut: 'neuf' } }; E.sons = { p1: 'acoustique' };
+  assert.deepEqual(l('co')[0].chansons, ['PAC_1', 'p1', 'PAC_2']); assert.deepEqual(l('aco')[0].pas.map(q => q[1]), ['A', 'D']); assert.deepEqual(l('aco')[1].chansons, ['PAC_2', 'PAC_1']);
+  E.sons.p1 = 'electrique'; assert.ok(!l('aco')[0].chansons.includes('p1'));
+  E.chansons = Object.fromEntries(['PAC_1', 'PAC_2', 'PEL_3'].map(k => [k, { statut: 'neuf' }])); assert.deepEqual(l('co')[0].chansons, []); assert.deepEqual(l('fx')[0].chansons, ['PAC_1']);
+});
