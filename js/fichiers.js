@@ -38,6 +38,11 @@ export const dossier = {
     const mots = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), a = mots(artiste || ''), t = mots(titre || ''); if (!a.length) return [];
     return this.liste.filter(f => { if (f.code) return false; const m = mots(f.nom.replace(/\.\w+$/, '')), i = m.findIndex((_, k) => a.every((w, z) => (z ? m[k + z] : m[k + z]?.replace(/^\d+(?=[a-z])/, '')) === w || m[k + z] === w)); if (i < 0) return false; const r = m.filter((_, k) => k < i || k >= i + a.length); return t.length && t.every(w => r.includes(w)) || !r.some(w => /^[a-z]{3,}$/.test(w)); });
   },
+  /* Leçons du dossier, une par code : « Titre », 2 pistes, 4 tablatures. pris : codes déjà connus. */
+  lecons(pris) {
+    const m = new Map(); for (const f of this.liste) if (f.code && !pris.has(f.code)) m.set(f.code, [...m.get(f.code) || [], f]);
+    return [...m].map(([code, l]) => { const s = l.filter(f => /^(mp3|m4a|wav)$/.test(f.ext)), n = l.map(f => f.titre.replace(/^(jam along|fiches? [^-]+?)\s*-\s*/i, '').trim()).sort((a, b) => a.length - b.length)[0]; return { code, nom: n, pistes: s.length, docs: l.length - s.length }; });
+  },
   pistes() { return this.liste.filter(x => /^(mp3|m4a|wav)$/.test(x.ext)); },
   /* p = {f: nom attendu, bpm}. L'association faite à la main passe avant. */
   trouver(p, assoc = {}) { const n = normal(assoc[p.f] || p.f); return this.liste.find(x => normal(x.nom) === n) || null; },

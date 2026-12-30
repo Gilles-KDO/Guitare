@@ -33,7 +33,7 @@ async function calage(at, score, settings, fichier, bpm, visee) {
 export async function preparer(doc, son, visee) {
   const at = await import('../vendor/alphatab/alphaTab.min.mjs'), settings = new at.Settings(), score = at.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(await doc.arrayBuffer()), settings);
   const m = new at.midi.MidiFile(), g = new at.midi.MidiFileGenerator(score, settings, new at.midi.AlphaSynthMidiFileHandler(m)); g.generate();
-  return { ...await calage(at, score, settings, son, null, visee), i: barresJam(score, g.tickLookup).map(b => b.masterBar.index), l: parties(nommees(score)) };
+  return { ...await calage(at, score, settings, son, null, visee || score.tempo), i: barresJam(score, g.tickLookup).map(b => b.masterBar.index), l: parties(nommees(score)) };
 }
 /* Mesures d'une étape, d'après son nom : « intro et couplet 1 », « refrain 1 », « première moitié ». l : parties, i : mesures dans l'ordre joué.
    Rend [première, dernière, rang de la première, rang de la dernière], reprises comprises. */

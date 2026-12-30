@@ -133,3 +133,5 @@ html.split .tabn{display:none}
 .neck button span{position:absolute;bottom:1px;left:0;font-size:13px;line-height:16px;font-weight:500;white-space:nowrap;color:var(--soft)}.neck button.on span{color:var(--cream);font-weight:600}.neck button:hover span{color:var(--ink)}
 .neck b{position:absolute;z-index:1;top:24px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--cream);border:2px solid #141212;pointer-events:none}
 .tabh .retour{transform:translateY(-5px)}.tabh .retour small{bottom:-10px}
+.trouves li{display:flex;align-items:center;gap:12px}.trouves .titre{flex:1}.trouves b{display:block;font-size:18px}.roles{margin-top:6px}.roles label{display:flex;align-items:center;gap:8px;flex:1 1 200px;font-size:15px}.reglage .roles input.court{flex:1;width:auto;max-width:260px}#d-relier{margin-top:10px}#d-relier select.court{max-width:100%}.nom.s{flex:1;overflow-wrap:anywhere}
+.g2>.pan{margin-top:0}.pan:has(.reglage) .yt{width:max(284px,min(100%,(100vh - 594px)*16/9))}main:has(.reglage) .note{display:none}

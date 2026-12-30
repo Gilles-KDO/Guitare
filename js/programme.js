@@ -71,8 +71,10 @@ export function barres(P, E, J, j, type) {
   if (J.some(x => ecart(x.jour, j) === 1 && x.barre)) return non('Aucun barré aujourd’hui : tu en as fait hier.');
   return { ok: true, txt: 'Barrés : ' + max + ' minutes au plus sur toute la séance, avec des pauses.' };
 }
+/* Les morceaux ajoutés et cochés « À travailler en séance » passent devant les chansons du programme. */
+const aJouer = (P, E) => [...(E.perso || []).filter(m => m.seance), ...P.chansons];
 export function preparer(P, E, J, j, type) {
-  const n = principales(P, J).length, c = P.chansons, ph = phase(P, E, j), b = barres(P, E, J, j, type), cours = {};
+  const n = principales(P, J).length, c = aJouer(P, E), ph = phase(P, E, j), b = barres(P, E, J, j, type), cours = {};
   for (const t of P.parcours) cours[t.id] = actif(P, E, t.id, j);
   const ch = c.length ? [c[n % c.length], c[(n + 1) % c.length]] : [];
   const mots = { ...Object.fromEntries(Object.entries(cours).map(([k, x]) => [k, x?.nom || ''])), chanson: ch[0]?.nom || 'au choix', chanson2: ch[1]?.nom || 'au choix' };

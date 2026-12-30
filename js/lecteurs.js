@@ -43,10 +43,11 @@ const ERR = { 2: 'L’adresse de la vidéo n’est pas valable.', 5: 'La vidéo 
 export const video = {
   p: null, id: null, hote: null, pret: false, a: 0, b: null, boucle: true, v: 1, erreur: '', auBouger: null, _id: null, vitesses: [.5, .75, 1],
   /* L'emplacement #yt est figé : il n'est jamais redessiné tant qu'il reste à l'écran. */
-  async installer(id, a, b, v) {
-    const h = $('#yt'); if (!h) return;
+  /* qui : le passage demandé. Un autre passage de la même vidéo la remet en place, à l'arrêt. */
+  async installer(id, a, b, v, qui) {
+    const h = $('#yt'); if (!h) return; const autre = this.qui !== qui; this.qui = qui;
     this.a = a; this.b = b; this.v = v;
-    if (this.hote === h && this.id === id) { if (this.pret) this.p.setPlaybackRate(v); return; }
+    if (this.hote === h && this.id === id) { if (this.pret) { this.p.setPlaybackRate(v); if (autre) { this.p.pauseVideo(); this.p.seekTo(a, true); } } return; }
     this.fermer(); this.hote = h; this.id = id; this.erreur = '';
     const place = document.createElement('div'); h.replaceChildren(place);
     try { await chargerAPI(); } catch (e) { if (this.hote === h) { this.erreur = 'YouTube est injoignable. Vérifie ta connexion.'; this.hote = null; this.auBouger?.(); } return; }
