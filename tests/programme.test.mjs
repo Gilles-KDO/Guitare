@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import * as G from '../js/programme.js'; import { analyser, normal } from '../js/fichiers.js';
+import * as G from '../js/programme.js'; import { analyser, normal, artisteDe } from '../js/fichiers.js';
 const P = { format: 1, genre: 'programme', debut: '2027-01-04', suivi: true, chansons: [{ id: 'c1', nom: 'Un' }, { id: 'c2', nom: 'Deux' }],
   parcours: [{ id: 'one', nom: 'A', depart: 0, items: [{ id: 'a1', nom: 'x', sem: 2 }, { id: 'a2', nom: 'y', sem: 2 }] }, { id: 'lecon', nom: 'B', depart: 2, items: [{ id: 'b1', nom: 'z', sem: 2, pistes: [{ bpm: 60, f: 'X' }] }] }],
   phases: [{ sem: 2, barre: 0, jours: 4, ordre: ['p', 'q'], parJour: 2 }, { sem: 2, barre: 5, jours: 5, ordre: ['p', 'p', 'q'], parJour: 1 }], seances: { p: { nom: 'P', blocs: [{ t: '{one}', k: 'one', min: 5, d: '' }, { t: 'Bilan', type: 'bilan', min: 2 }] }, q: { nom: 'Q', blocs: [{ t: '{lecon}', k: 'lecon', min: 5, d: '' }] } } };
@@ -83,4 +83,12 @@ test('les chansons proposées dépendent de leur statut et de la guitare', () =>
   assert.deepEqual(l('co')[0].chansons, ['PAC_1', 'p1', 'PAC_2']); assert.deepEqual(l('aco')[0].pas.map(q => q[1]), ['A', 'D']); assert.deepEqual(l('aco')[1].chansons, ['PAC_2', 'PAC_1']);
   E.sons.p1 = 'electrique'; assert.ok(!l('aco')[0].chansons.includes('p1'));
   E.chansons = Object.fromEntries(['PAC_1', 'PAC_2', 'PEL_3'].map(k => [k, { statut: 'neuf' }])); assert.deepEqual(l('co')[0].chansons, []); assert.deepEqual(l('fx')[0].chansons, ['PAC_1']);
+});
+
+test('artiste lu dans l’adresse de la leçon', () => {
+  const u = s => 'https://exemple.fr/courses/module-8bf/' + s;
+  assert.equal(artisteDe(u('let-it-be-the-beatles-f92'), 'Let it be'), 'The Beatles'); assert.equal(artisteDe(u('jai-demande-a-la-lune-indochine-f43/?a=1'), 'J’ai demandé à la lune'), 'Indochine'); assert.equal(artisteDe(u('song-2-u2-1ab'), 'Song 2'), 'U2');
+  assert.equal(artisteDe(u('creep-radio-head-club-0c1'), 'Creep'), 'Radio Head Club');
+  for (const [a, t] of [['creep-0c1', 'Creep'], ['singin-in-the-rain-gene-kelly-f1a', 'Singing in the rain'], ['creep-partie-2-f1a', 'Creep'], ['', 'One'], ['ones-u2-f1a', 'One']]) assert.equal(artisteDe(u(a), t), '');
+  assert.equal(artisteDe('rien', 'One'), '');
 });

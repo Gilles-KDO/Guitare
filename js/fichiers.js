@@ -3,6 +3,15 @@ import { idb } from './base.js';
 const MOTIF = /^([A-Z]+_?[A-Z]?\d{3})\s*-\s*(.+?)(?:\s*-\s*(\d+)\s*bpm)?(?:\s*\(\d+\))?\.(mp3|m4a|wav|pdf|gpx?|gp[3457])$/i;
 export const normal = n => n.normalize('NFC').replace(/\s*\(\d+\)(?=\.\w+$)/, '').replace(/[’`]/g, "'").toLowerCase().trim();
 /* « PEL_C109 - Titre - 72bpm.mp3 » donne le code, le titre et le tempo. */
+/* Un nom écrit comme dans une adresse : sans accents, apostrophes ni ponctuation. */
+export const adresse = n => n.normalize('NFD').replace(/[\u0300-\u036f'’`]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+/* Artiste lu dans l'adresse d'une leçon, « titre-artiste-code ». Vide dès que le titre ne correspond pas exactement, ou que la suite ne ressemble pas à un nom. */
+export function artisteDe(url, titre) {
+  let p; try { p = decodeURIComponent(new URL(url).pathname).split('/').filter(Boolean).at(-1) || ''; } catch { return ''; }
+  const l = adresse(p).replace(/-[0-9a-f]{3}$/, '').split('-'), t = adresse(titre).replace(/-/g, ''); let n = 0, d = ''; while (n < l.length && d.length < t.length) d += l[n++];
+  const a = l.slice(n); if (!t || d !== t || !a.length || a.length > 6 || a.some(m => /^(parties?|part|niveau|semaine|solo|intro|cours|lecon|jam|version|rythmique|acoustique|electrique|couplet|refrain|cover|live|de|du|des)$/.test(m))) return '';
+  return a.map(m => /\d/.test(m) ? m.toUpperCase() : m[0].toUpperCase() + m.slice(1)).join(' ');
+}
 export function analyser(nom) {
   const m = nom.normalize('NFC').match(MOTIF);
   return { nom, ext: nom.split('.').pop().toLowerCase(), ...(m ? { code: m[1].toUpperCase(), titre: m[2], bpm: m[3] ? +m[3] : null } : {}) };
