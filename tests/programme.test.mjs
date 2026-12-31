@@ -98,3 +98,10 @@ test('les chansons acquises du programme deviennent « Répertoire », une seule
   const Q = { maj: 2, seances: {}, chansons: [{ id: 'a', statut: 'acquis' }, { id: 'b', statut: 'revoir' }] }; assert.ok(G.alleger(Q)); assert.deepEqual(Q.chansons.map(c => c.statut), ['repertoire', 'revoir']);
   Q.chansons[0].statut = 'acquis'; assert.equal(G.alleger(Q), false); assert.equal(Q.chansons[0].statut, 'acquis');
 });
+
+test('se filmer : les chansons acquises récemment d’abord, puis le répertoire', () => {
+  const Q = { ...P, chansons: ['a', 'b', 'c', 'd'].map(id => ({ id, nom: id, statut: 'repertoire' })), seances: { ...P.seances, f: { nom: 'F', blocs: [{ t: 'Une chanson en entier, filmée', type: 'chanson', min: 5, d: '' }] }, co: { nom: 'C', blocs: [{ t: 'Une chanson', type: 'chanson', min: 5, d: '' }] } } }, t = j => new Date(j + 'T12:00:00').getTime();
+  const E = { ...G.etatNeuf(), chansons: { b: { statut: 'acquis', ts: t('2027-01-10') }, c: { statut: 'acquis' }, d: { statut: 'revoir' } } }, l = (s, j, J = []) => G.preparer(Q, E, J, j, s)[0].chansons;
+  assert.deepEqual(l('f', '2027-01-12'), ['b', 'a']); assert.deepEqual(l('co', '2027-01-12'), ['a', 'd']); assert.deepEqual(l('f', '2027-02-06'), ['b', 'a']); assert.deepEqual(l('f', '2027-02-07'), ['a']);
+  const e = (j, o) => [{ jour: j, ts: t(j), type: 'f', min: 5, temps: { b: 5 }, ...o }]; assert.deepEqual(l('f', '2027-01-15', e('2027-01-14', { filmees: ['b'] })), ['a']); assert.deepEqual(l('f', '2027-01-15', e('2027-01-14')), ['b', 'a']); assert.deepEqual(l('f', '2027-01-15', e('2027-01-09', { filmees: ['b'] })), ['b', 'a']);
+});

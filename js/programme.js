@@ -93,12 +93,16 @@ export function barres(P, E, J, j, type) {
 export const statutDe = (E, c) => c && (E.chansons?.[c.id]?.statut || c.statut || 'cours');
 /* Acoustique ou électrique : le choix fait dans la fiche, sinon le code du cours. Vide quand on ne sait pas. */
 export const guitareDe = (E, c) => { const n = [c.code, c.id, ...(c.pistes || []).map(p => p.f), ...E.docs?.[c.id] || []].find(x => /^(PAC|PEL|SD)/.test(x || '')); return E.sons?.[c.id] || (n ? n.startsWith('PAC') ? 'acoustique' : 'electrique' : ''); };
+/* Bloc où l'on se filme sur une chanson entière. */
+export const seFilmer = b => b.type === 'chanson' && /film|en entier/i.test(b.t);
+/* Passée en « Acquis » depuis moins de quatre semaines, et pas encore filmée depuis. */
+const aValider = (E, J, c, j) => { const o = E.chansons?.[c.id]; return o?.statut === 'acquis' && o.ts > 0 && ecart(jour(o.ts), j) < 28 && !J.some(e => e.ts >= o.ts && e.filmees?.includes(c.id)); };
 const RANGS = ['repertoire', 'cours', 'revoir'];
-/* Répertoire, puis En cours, puis À revoir, et dans chaque statut la moins récemment jouée d'abord. « À démarrer » et « Acquis » ne sont jamais proposés, et une chanson à filmer en entier vient toujours du répertoire. Les chansons déjà prises plus tôt dans la séance passent après. */
-function aJouer(P, E, J, s, x, prises) {
-  const filmee = /film|en entier/i.test(x.t), aco = /acoustique/i.test(s.nom || ''), vu = c => Math.max(0, ...J.filter(e => e.temps?.[c.id]).map(e => e.ts || 0));
-  return [...P.chansons, ...E.perso || []].map(c => ({ c, r: RANGS.indexOf(statutDe(E, c)), v: vu(c), p: prises.has(c.id) }))
-    .filter(o => o.r >= 0 && !(filmee && o.r) && !(aco && guitareDe(E, o.c) === 'electrique')).sort((a, b) => a.p - b.p || a.r - b.r || a.v - b.v).map(o => o.c);
+/* Répertoire, puis En cours, puis À revoir, et dans chaque statut la moins récemment jouée d'abord. « À démarrer » et « Acquis » ne sont jamais proposés, sauf pour se filmer : là, les chansons acquises récemment passent en tête, suivies du répertoire. Les chansons déjà prises plus tôt dans la séance passent après. */
+function aJouer(P, E, J, s, x, prises, j) {
+  const filmee = seFilmer(x), aco = /acoustique/i.test(s.nom || ''), vu = c => Math.max(0, ...J.filter(e => e.temps?.[c.id]).map(e => e.ts || 0));
+  return [...P.chansons, ...E.perso || []].map(c => ({ c, r: filmee && aValider(E, J, c, j) ? -1 : RANGS.indexOf(statutDe(E, c)), ok: filmee ? statutDe(E, c) === 'repertoire' || aValider(E, J, c, j) : RANGS.includes(statutDe(E, c)), v: vu(c), p: prises.has(c.id) }))
+    .filter(o => o.ok && !(aco && guitareDe(E, o.c) === 'electrique')).sort((a, b) => a.p - b.p || a.r - b.r || a.v - b.v).map(o => o.c);
 }
 export function preparer(P, E, J, j, type, prises = new Set()) {
   const ph = phase(P, E, j), b = barres(P, E, J, j, type), cours = {};
@@ -107,7 +111,7 @@ export function preparer(P, E, J, j, type, prises = new Set()) {
   const met = t => String(t ?? '').replace(/\{(\w+)\}/g, (a, k) => mots[k] ?? a);
   const bl = clone(P.seances[type].blocs).map(x => {
     if (x.type === 'chanson') {
-      const c = x.fixe ? [x.fixe] : aJouer(P, E, J, P.seances[type], x, prises), n = Math.min(c.length, x.pas?.length > 1 ? 2 : 1); x.chansons = x.fixe ? c : c.map(y => y.id); x.chansons.slice(0, n).forEach(k => prises.add(k));
+      const c = x.fixe ? [x.fixe] : aJouer(P, E, J, P.seances[type], x, prises, j), n = Math.min(c.length, x.pas?.length > 1 ? 2 : 1); x.chansons = x.fixe ? c : c.map(y => y.id); x.chansons.slice(0, n).forEach(k => prises.add(k));
       mots.chanson = c[0]?.nom || 'au choix'; mots.chanson2 = c[1]?.nom || mots.chanson;
     }
     x.t = met(x.t); x.d = met(x.d); x.pas?.forEach(q => { q[1] = met(q[1]); q[2] = met(q[2]); });
