@@ -113,10 +113,18 @@ test('se filmer : une leçon électrique terminée est proposée, même en séan
 });
 
 test('laisser une leçon de côté, puis la reprendre', () => {
-  const it = (id, sem) => ({ id, nom: id, sem, pistes: [{ f: id, bpm: 60 }] }), Q = { ...P, chansons: [], parcours: [{ id: 'l', nom: 'L', depart: 0, items: [it('a', 2), it('b', 2), it('c', 3)] }] }, E = G.etatNeuf(), d = w => G.debutSemaine(Q, w), l = () => G.etapes(Q, E, 'l').map(x => [x.id, x.s, x.e, x.cote ? 'cote' : x.fait]);
-  G.acquis(Q, E, 'l', d(1), true); assert.deepEqual(l(), [['a', 0, 2, 'cote'], ['b', 2, 4, false], ['c', 4, 7, false]]); assert.equal(G.leconsFinies(Q, E)[0].statut, 'revoir');
-  const E1 = structuredClone(E); G.reprendre(Q, E, 'l', 'a', d(1)); assert.deepEqual(l()[0], ['a', 0, 2, false]);
-  Object.assign(E, E1); G.acquis(Q, E, 'l', d(3)); G.reprendre(Q, E, 'l', 'a', d(5)); assert.deepEqual(l(), [['b', 2, 4, true], ['a', 4, 7, false], ['c', 7, 10, false]]); assert.equal(G.normaliser(Q, E, d(5)), false); assert.equal(G.leconsFinies(Q, E).length, 1);
+  const it = (id, sem) => ({ id, nom: id, sem, pistes: [{ f: id, bpm: 60 }] }), Q = { ...P, chansons: [], parcours: [{ id: 'l', nom: 'L', depart: 0, items: [it('a', 2), it('b', 2), it('c', 3)] }] }, E = G.etatNeuf(), d = w => G.debutSemaine(Q, w), l = () => G.etapes(Q, E, 'l').map(x => [x.id, Math.round(x.s * 7), Math.round(x.e * 7), x.cote ? 'cote' : x.fait]);
+  G.acquis(Q, E, 'l', d(1), true); assert.deepEqual(l(), [['a', 0, 8, 'cote'], ['b', 8, 22, false], ['c', 22, 43, false]]); assert.equal(G.leconsFinies(Q, E)[0].statut, 'revoir');
+  const E1 = structuredClone(E); G.reprendre(Q, E, 'l', 'a', d(1)); assert.deepEqual(l()[0], ['a', 0, 14, false]);
+  Object.assign(E, E1); G.acquis(Q, E, 'l', d(3)); G.reprendre(Q, E, 'l', 'a', d(5)); assert.deepEqual(l(), [['b', 8, 22, true], ['a', 22, 49, false], ['c', 49, 70, false]]); assert.equal(G.normaliser(Q, E, d(5)), false); assert.equal(G.leconsFinies(Q, E).length, 1);
   G.acquis(Q, E, 'l', d(6)); assert.equal(G.leconsFinies(Q, E).at(-1).statut, 'acquis'); assert.equal(G.aFaire(Q, E, 'l').id, 'c');
   const F = G.etatNeuf(); G.acquis(Q, F, 'l', d(0), true); G.reprendre(Q, F, 'l', 'a', d(2)); assert.deepEqual(G.etapes(Q, F, 'l').map(x => [x.id, x.s, x.e]), [['a', 0, 3], ['b', 3, 5], ['c', 5, 8]]);
+});
+
+test('leçon finie : la suite commence le lendemain, et la limite de barrés suit le calendrier', () => {
+  const it = (id, sem) => ({ id, nom: id, sem }), Q = { ...P, parcours: [{ id: 'l', nom: 'L', depart: 0, items: [it('a', 3), it('b', 2)] }] }, E = G.etatNeuf(), j = '2027-01-13', ph = d => G.phase(Q, E, d).n, av = ph('2027-01-20');
+  G.acquis(Q, E, 'l', j); assert.equal(G.actif(Q, E, 'l', j).id, 'a'); assert.equal(G.actif(Q, E, 'l', '2027-01-14').id, 'b'); const b = G.etapes(Q, E, 'l')[1]; assert.equal(G.debutSemaine(Q, b.s), '2027-01-14'); assert.equal(G.debutSemaine(Q, b.e), '2027-01-28');
+  assert.equal(G.acquis(Q, E, 'l', j), null); assert.equal(ph('2027-01-20'), av); assert.equal(Math.round(G.decalage(Q, E, 'l') * 7), -11);
+  assert.equal(G.normaliser(Q, E, '2027-01-27'), false); assert.equal(G.normaliser(Q, E, '2027-01-28'), true); assert.equal(G.debutSemaine(Q, G.etapes(Q, E, 'l')[1].e), '2027-02-04');
+  for (let k = 0; k < 40; k++) { const F = G.etatNeuf(), d = G.plus('2027-01-04', k); G.normaliser(Q, F, d); G.acquis(Q, F, 'l', d); assert.equal(G.actif(Q, F, 'l', d).id, 'a'); assert.equal(G.actif(Q, F, 'l', G.plus(d, 1)).id, 'b'); assert.equal(G.normaliser(Q, F, d), false); }
 });

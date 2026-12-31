@@ -11,13 +11,15 @@ export const court = s => versDate(s).toLocaleDateString('fr-FR', { day: 'numeri
 
 export const semaineBrute = (P, j) => Math.floor(ecart(lundi(P.debut), j) / 7);
 export const semaine = (P, j) => Math.max(0, semaineBrute(P, j));
-export const debutSemaine = (P, w) => plus(lundi(P.debut), 7 * w);
+export const debutSemaine = (P, w) => plus(lundi(P.debut), Math.round(7 * w));
+/* Position dans le programme au jour près, en semaines : 2 + 3/7 = le jeudi de la troisième semaine. */
+export const position = (P, j) => Math.max(0, ecart(lundi(P.debut), j)) / 7;
 
 /* ---- Parcours : chaque élément a une durée en semaines, modifiable, et une marque « acquis ». ---- */
 export function etapes(P, E, id) {
   const t = P.parcours.find(x => x.id === id); if (!t) return [];
-  let s = E.dep[id] ?? t.depart; const o = E.ordre?.[id], items = o?.length === t.items.length && t.items.every(x => o.includes(x.id)) ? o.map(k => t.items.find(x => x.id === k)) : t.items;
-  return items.map(x => { const o = E.items[x.id] || {}, sem = o.sem ?? x.sem, r = { ...x, s, e: s + sem, sem, fait: !!o.fait, cote: !!(o.fait && o.cote) }; s += sem; return r; });
+  let s = Math.round((E.dep[id] ?? t.depart) * 7); const o = E.ordre?.[id], items = o?.length === t.items.length && t.items.every(x => o.includes(x.id)) ? o.map(k => t.items.find(x => x.id === k)) : t.items;
+  return items.map(x => { const o = E.items[x.id] || {}, n = Math.round((o.sem ?? x.sem) * 7), r = { ...x, s: s / 7, e: (s + n) / 7, sem: n / 7, fait: !!o.fait, cote: !!(o.fait && o.cote) }; s += n; return r; });
 }
 const mettre = (E, id, o) => E.items[id] = { ...E.items[id], ...o, ...(o.fait ? { ts: Date.now() } : {}) };
 /* Une semaine de rattrapage (« tampon ») disparaît dès que le parcours a pris du retard. */
@@ -25,30 +27,33 @@ const prevu = (P, E, id, k) => { const t = P.parcours.find(x => x.id === id); re
 function absorber(P, E, id) { const n = etapes(P, E, id).find(x => x.tampon && !x.fait && x.sem); if (n && n.s > prevu(P, E, id, n.id)) mettre(E, n.id, { sem: 0, fait: true }); }
 /* Rien n'est jamais considéré comme acquis tout seul : une étape non cochée se prolonge. */
 export function normaliser(P, E, j) {
-  const w = semaine(P, j); let change = false;
-  for (const t of P.parcours) { let c; while ((c = etapes(P, E, t.id).find(x => !x.fait)) && c.e <= w) { change = true; if (c.tampon) { mettre(E, c.id, { fait: true }); continue; } mettre(E, c.id, { sem: w + 1 - c.s }); absorber(P, E, t.id); } }
+  const p = position(P, j); let change = false;
+  for (const t of P.parcours) { let c; while ((c = etapes(P, E, t.id).find(x => !x.fait)) && c.e <= p) { change = true; if (c.tampon) { mettre(E, c.id, { fait: true }); continue; } mettre(E, c.id, { sem: c.sem + Math.floor(Math.round((p - c.e) * 7) / 7) + 1 }); absorber(P, E, t.id); } }
   return change;
 }
 export const aFaire = (P, E, id) => etapes(P, E, id).find(x => !x.fait) || null;
-/* L'étape jouée cette semaine, même cochée acquise en cours de semaine. */
-export function actif(P, E, id, j) { const w = semaine(P, j), l = etapes(P, E, id); return l.find(x => x.s <= w && w < x.e) || l.find(x => !x.fait) || l.at(-1) || null; }
+/* L'étape du jour, même cochée acquise dans la journée. */
+export function actif(P, E, id, j) { const p = position(P, j), l = etapes(P, E, id); return l.find(x => x.s <= p && p < x.e) || l.find(x => !x.fait) || l.at(-1) || null; }
 export const fin = (P, E, id) => etapes(P, E, id).at(-1)?.e ?? 0;
-export function acquis(P, E, id, j, cote = false) { const c = aFaire(P, E, id), w = semaine(P, j); if (!c || c.s > w) return null; mettre(E, c.id, { sem: w + 1 - c.s, fait: true, cote }); delete E.chansons?.[c.id]; return c; }
+/* Étape finie : la suivante commence le lendemain. Les exercices, qui ont une semaine de rattrapage à date fixe, s'enchaînent dès la séance d'après. */
+export function acquis(P, E, id, j, cote = false) {
+  const c = aFaire(P, E, id), p = position(P, j); if (!c || c.s > p) return null; if (P.parcours.find(x => x.id === id).items.some(x => x.tampon)) return suivante(P, E, id, j);
+  mettre(E, c.id, { sem: p + 1 / 7 - c.s, fait: true, cote }); delete E.chansons?.[c.id]; return c; }
 /* Parcours faits de leçons à jouer : les seuls où une leçon peut être laissée de côté. */
 export const deLecons = (P, t) => t.id !== P.projet?.parcours && t.items.some(x => x.pistes?.length);
 /* Une leçon laissée de côté redevient la leçon du moment, pour sa durée d'origine. Les leçons finies gardent leurs dates, la leçon en cours vient après. */
 export function reprendre(P, E, id, k, j) {
-  const t = P.parcours.find(x => x.id === id), l = etapes(P, E, id), i = l.findIndex(x => x.id === k), x = l[i], w = semaine(P, j); if (!x?.cote) return null;
+  const t = P.parcours.find(x => x.id === id), l = etapes(P, E, id), i = l.findIndex(x => x.id === k), x = l[i], p = position(P, j); if (!x?.cote) return null;
   const n = l.findIndex(y => !y.fait), c = n < 0 ? l.length : n, debut = l[c]?.s ?? l.at(-1).e, neuf = t.items.find(y => y.id === k).sem;
-  if (c === i + 1) mettre(E, k, { fait: false, cote: false, sem: Math.max(x.sem, w + 1 - x.s) });
+  if (c === i + 1) mettre(E, k, { fait: false, cote: false, sem: Math.max(neuf, p + 1 - x.s) });
   else {
     if (i) mettre(E, l[i - 1].id, { sem: l[i - 1].sem + x.sem }); else E.dep[id] = x.e;
-    mettre(E, k, { fait: false, cote: false, sem: Math.max(0, w - debut) + neuf }); const o = l.map(y => y.id); o.splice(i, 1); o.splice(c - 1, 0, k); (E.ordre ||= {})[id] = o;
+    mettre(E, k, { fait: false, cote: false, sem: Math.max(0, p - debut) + neuf }); const o = l.map(y => y.id); o.splice(i, 1); o.splice(c - 1, 0, k); (E.ordre ||= {})[id] = o;
   }
   return x;
 }
 export function avancer(P, E, id, j) {
-  const l = etapes(P, E, id), n = l.findIndex(x => !x.fait), d = l[n]?.s - semaine(P, j); if (!(d > 0)) return null;
+  const l = etapes(P, E, id), n = l.findIndex(x => !x.fait), d = l[n]?.s - position(P, j); if (!(d > 0)) return null;
   if (n) mettre(E, l[n - 1].id, { sem: Math.max(0, l[n - 1].sem - d) }); else E.dep[id] = l[0].s - d;
   return l[n];
 }
@@ -69,12 +74,12 @@ export function completer(P, c) {
   return verifier(Q);
 }
 export function semaineSans(P, E, j) {
-  const w = semaine(P, j);
-  for (const t of P.parcours) { const l = etapes(P, E, t.id), n = l.findIndex(x => !x.fait); if (n < 0) continue; if (l[n].s <= w) encore(P, E, t.id); else if (n) mettre(E, l[n - 1].id, { sem: l[n - 1].sem + 1 }); else E.dep[t.id] = l[0].s + 1; }
+  const p = position(P, j);
+  for (const t of P.parcours) { const l = etapes(P, E, t.id), n = l.findIndex(x => !x.fait); if (n < 0) continue; if (l[n].s <= p) encore(P, E, t.id); else if (n) mettre(E, l[n - 1].id, { sem: l[n - 1].sem + 1 }); else E.dep[t.id] = l[0].s + 1; }
   E.decal++;
 }
 /* Écart en semaines avec le programme d'origine, hors semaines sans guitare. Positif = plus long que prévu. */
-export function decalage(P, E, id) { const t = P.parcours.find(x => x.id === id); return fin(P, E, id) - (t.depart + t.items.reduce((a, x) => a + x.sem, 0)) - E.decal; }
+export function decalage(P, E, id) { const t = P.parcours.find(x => x.id === id); return Math.round((fin(P, E, id) - (t.depart + t.items.reduce((a, x) => a + x.sem, 0)) - E.decal) * 7) / 7; }
 
 export function phase(P, E, j, w = semaine(P, j)) { let r = Math.max(0, w - E.decal); for (const [n, p] of P.phases.entries()) { if (r < p.sem || n === P.phases.length - 1) return { ...p, n, rang: r }; r -= p.sem; } }
 
@@ -204,7 +209,7 @@ export function calme(P, J, j) { const l = J.filter(x => x.confort != null && x.
 
 /* ---- Fichiers attendus pour les séances à venir (14 jours) ---- */
 export function aVenir(P, E, j) {
-  const w = semaine(P, j), l = [];
+  const w = position(P, j), l = [];
   for (const t of P.parcours) for (const x of etapes(P, E, t.id)) if (x.pistes?.length && !x.fait && x.s <= w + 2 && x.e > w) l.push({ ...x, quand: x.s <= w ? null : debutSemaine(P, x.s) });
   for (const x of P.chansons) if (x.pistes?.length) l.push({ ...x, quand: null });
   return l;
