@@ -19,7 +19,7 @@ export function etapes(P, E, id) {
   let s = E.dep[id] ?? t.depart;
   return t.items.map(x => { const o = E.items[x.id] || {}, sem = o.sem ?? x.sem, r = { ...x, s, e: s + sem, sem, fait: !!o.fait }; s += sem; return r; });
 }
-const mettre = (E, id, o) => E.items[id] = { ...E.items[id], ...o };
+const mettre = (E, id, o) => E.items[id] = { ...E.items[id], ...o, ...(o.fait ? { ts: Date.now() } : {}) };
 /* Une semaine de rattrapage (« tampon ») disparaît dès que le parcours a pris du retard. */
 const prevu = (P, E, id, k) => { const t = P.parcours.find(x => x.id === id); return t.depart + t.items.slice(0, t.items.findIndex(x => x.id === k)).reduce((a, x) => a + x.sem, 0) + E.decal; };
 function absorber(P, E, id) { const n = etapes(P, E, id).find(x => x.tampon && !x.fait && x.sem); if (n && n.s > prevu(P, E, id, n.id)) mettre(E, n.id, { sem: 0, fait: true }); }
@@ -96,13 +96,15 @@ export const guitareDe = (E, c) => { const n = [c.code, c.id, ...(c.pistes || []
 /* Bloc où l'on se filme sur une chanson entière. */
 export const seFilmer = b => b.type === 'chanson' && /film|en entier/i.test(b.t);
 /* Passée en « Acquis » depuis moins de quatre semaines, et pas encore filmée depuis. */
-const aValider = (E, J, c, j) => { const o = E.chansons?.[c.id]; return o?.statut === 'acquis' && o.ts > 0 && ecart(jour(o.ts), j) < 28 && !J.some(e => e.ts >= o.ts && e.filmees?.includes(c.id)); };
+const aValider = (E, J, c, j) => { const o = E.chansons?.[c.id] || c; return o.statut === 'acquis' && o.ts > 0 && ecart(jour(o.ts), j) < 28 && !J.some(e => e.ts >= o.ts && e.filmees?.includes(c.id)); };
+/* Une leçon terminée devient un morceau « Acquis », dont le statut peut ensuite changer comme les autres. Seuls les parcours de morceaux comptent : ni le projet, ni les exercices, ni les révisions. */
+export const leconsFinies = (P, E) => P.parcours.filter(t => t.id !== P.projet?.parcours && t.items.some(x => x.pistes?.length)).flatMap(t => t.items).filter(x => E.items[x.id]?.fait && !x.tampon && !/^révision/i.test(x.nom)).map(x => ({ ...x, statut: 'acquis', ts: E.items[x.id].ts }));
 const RANGS = ['repertoire', 'cours', 'revoir'];
-/* Répertoire, puis En cours, puis À revoir, et dans chaque statut la moins récemment jouée d'abord. « À démarrer » et « Acquis » ne sont jamais proposés, sauf pour se filmer : là, les chansons acquises récemment passent en tête, suivies du répertoire. Les chansons déjà prises plus tôt dans la séance passent après. */
+/* Répertoire, puis En cours, puis À revoir, et dans chaque statut la moins récemment jouée d'abord. « À démarrer » et « Acquis » ne sont jamais proposés, sauf pour se filmer : là, les chansons acquises récemment passent en tête, suivies du répertoire, à la guitare acoustique comme à l'électrique. Les chansons déjà prises plus tôt dans la séance passent après. */
 function aJouer(P, E, J, s, x, prises, j) {
   const filmee = seFilmer(x), aco = /acoustique/i.test(s.nom || ''), vu = c => Math.max(0, ...J.filter(e => e.temps?.[c.id]).map(e => e.ts || 0));
-  return [...P.chansons, ...E.perso || []].map(c => ({ c, r: filmee && aValider(E, J, c, j) ? -1 : RANGS.indexOf(statutDe(E, c)), ok: filmee ? statutDe(E, c) === 'repertoire' || aValider(E, J, c, j) : RANGS.includes(statutDe(E, c)), v: vu(c), p: prises.has(c.id) }))
-    .filter(o => o.ok && !(aco && guitareDe(E, o.c) === 'electrique')).sort((a, b) => a.p - b.p || a.r - b.r || a.v - b.v).map(o => o.c);
+  return [...P.chansons, ...E.perso || [], ...leconsFinies(P, E)].map(c => ({ c, r: filmee && aValider(E, J, c, j) ? -1 : RANGS.indexOf(statutDe(E, c)), ok: filmee ? statutDe(E, c) === 'repertoire' || aValider(E, J, c, j) : RANGS.includes(statutDe(E, c)), v: vu(c), p: prises.has(c.id) }))
+    .filter(o => o.ok && !(aco && !filmee && guitareDe(E, o.c) === 'electrique')).sort((a, b) => a.p - b.p || a.r - b.r || a.v - b.v).map(o => o.c);
 }
 export function preparer(P, E, J, j, type, prises = new Set()) {
   const ph = phase(P, E, j), b = barres(P, E, J, j, type), cours = {};

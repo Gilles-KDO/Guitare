@@ -78,7 +78,7 @@ test('les chansons proposées dépendent de leur statut et de la guitare', () =>
   const x = (t, o = {}) => ({ t, type: 'chanson', min: 5, d: '{chanson}', ...o }), Q = { ...P, chansons: [{ id: 'PAC_1', nom: 'A', statut: 'repertoire' }, { id: 'PAC_2', nom: 'B', statut: 'repertoire' }, { id: 'PEL_3', nom: 'C', statut: 'repertoire' }], seances: { ...P.seances, aco: { nom: 'Acoustique et chant', blocs: [x('Deux chansons', { min: 20, pas: [[10, '{chanson}', ''], [10, '{chanson2}', '']] }), x('Une chanson en entier, filmée')] }, co: { nom: 'Courte', blocs: [x('Une chanson')] }, fx: { nom: 'Fixe', blocs: [x('F', { fixe: 'PAC_1' })] } } };
   const E = { ...G.etatNeuf(), perso: [{ id: 'p1', nom: 'D', statut: 'neuf' }] }, J = [{ jour: '2027-01-04', ts: 5, type: 'co', min: 5, temps: { PAC_1: 5 } }], l = s => G.preparer(Q, E, J, '2027-01-05', s);
   assert.deepEqual(l('co')[0].chansons, ['PAC_2', 'PEL_3', 'PAC_1']); assert.equal(l('co')[0].d, 'B');
-  assert.deepEqual(l('aco')[0].pas.map(q => q[1]), ['B', 'A']); assert.deepEqual(l('aco')[1].chansons, ['PAC_2', 'PAC_1']);
+  assert.deepEqual(l('aco')[0].pas.map(q => q[1]), ['B', 'A']); assert.deepEqual(l('aco')[1].chansons, ['PEL_3', 'PAC_2', 'PAC_1']);
   E.chansons = { p1: { statut: 'cours' }, PAC_1: { statut: 'revoir' }, PEL_3: { statut: 'neuf' } }; E.sons = { p1: 'acoustique' };
   assert.deepEqual(l('co')[0].chansons, ['PAC_2', 'p1', 'PAC_1']); assert.deepEqual(l('aco')[0].pas.map(q => q[1]), ['B', 'D']); assert.deepEqual(l('aco')[1].chansons, ['PAC_2']);
   E.chansons.PAC_1 = { statut: 'acquis' }; assert.deepEqual(l('co')[0].chansons, ['PAC_2', 'p1']);
@@ -104,4 +104,10 @@ test('se filmer : les chansons acquises récemment d’abord, puis le répertoir
   const E = { ...G.etatNeuf(), chansons: { b: { statut: 'acquis', ts: t('2027-01-10') }, c: { statut: 'acquis' }, d: { statut: 'revoir' } } }, l = (s, j, J = []) => G.preparer(Q, E, J, j, s)[0].chansons;
   assert.deepEqual(l('f', '2027-01-12'), ['b', 'a']); assert.deepEqual(l('co', '2027-01-12'), ['a', 'd']); assert.deepEqual(l('f', '2027-02-06'), ['b', 'a']); assert.deepEqual(l('f', '2027-02-07'), ['a']);
   const e = (j, o) => [{ jour: j, ts: t(j), type: 'f', min: 5, temps: { b: 5 }, ...o }]; assert.deepEqual(l('f', '2027-01-15', e('2027-01-14', { filmees: ['b'] })), ['a']); assert.deepEqual(l('f', '2027-01-15', e('2027-01-14')), ['b', 'a']); assert.deepEqual(l('f', '2027-01-15', e('2027-01-09', { filmees: ['b'] })), ['b', 'a']);
+});
+
+test('se filmer : une leçon électrique terminée est proposée, même en séance acoustique', () => {
+  const Q = { ...P, chansons: [{ id: 'PAC_1', nom: 'A', statut: 'repertoire' }], parcours: [{ id: 'l', nom: 'L', depart: 0, items: [{ id: 'PEL_1', nom: 'X', sem: 1, pistes: [{ f: 'PEL_1 - X - 60bpm.mp3', bpm: 60 }] }, { id: 'PEL_2', nom: 'Révisions', sem: 1 }, { id: 'PEL_3', nom: 'Z', sem: 1 }] }], seances: { ...P.seances, aco: { nom: 'Acoustique et chant', blocs: [{ t: 'Une chanson', type: 'chanson', min: 5, d: '' }, { t: 'Une chanson en entier, filmée', type: 'chanson', min: 5, d: '' }] } } };
+  const j = G.jour(), E = { ...G.etatNeuf(), items: { PEL_1: { fait: true, ts: Date.now() }, PEL_2: { fait: true, ts: Date.now() } } }, l = () => G.preparer(Q, E, [], j, 'aco').map(b => b.chansons);
+  assert.deepEqual(l(), [['PAC_1'], ['PEL_1', 'PAC_1']]); E.chansons.PEL_1 = { statut: 'revoir', ts: Date.now() }; assert.deepEqual(l(), [['PAC_1'], ['PAC_1']]);
 });
