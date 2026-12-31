@@ -93,12 +93,12 @@ export function barres(P, E, J, j, type) {
 export const statutDe = (E, c) => c && (E.chansons?.[c.id]?.statut || c.statut || 'cours');
 /* Acoustique ou électrique : le choix fait dans la fiche, sinon le code du cours. Vide quand on ne sait pas. */
 export const guitareDe = (E, c) => { const n = [c.code, c.id, ...(c.pistes || []).map(p => p.f), ...E.docs?.[c.id] || []].find(x => /^(PAC|PEL|SD)/.test(x || '')); return E.sons?.[c.id] || (n ? n.startsWith('PAC') ? 'acoustique' : 'electrique' : ''); };
-const RANGS = ['revoir', 'cours', 'acquis'];
-/* À revoir, puis En cours, puis Acquis, et dans chaque statut la moins récemment jouée d'abord. « À démarrer » n'est jamais proposé, et une chanson à filmer en entier doit être acquise ou à revoir. Les chansons déjà prises plus tôt dans la séance passent après. */
+const RANGS = ['repertoire', 'cours', 'revoir'];
+/* Répertoire, puis En cours, puis À revoir, et dans chaque statut la moins récemment jouée d'abord. « À démarrer » et « Acquis » ne sont jamais proposés, et une chanson à filmer en entier vient toujours du répertoire. Les chansons déjà prises plus tôt dans la séance passent après. */
 function aJouer(P, E, J, s, x, prises) {
   const filmee = /film|en entier/i.test(x.t), aco = /acoustique/i.test(s.nom || ''), vu = c => Math.max(0, ...J.filter(e => e.temps?.[c.id]).map(e => e.ts || 0));
   return [...P.chansons, ...E.perso || []].map(c => ({ c, r: RANGS.indexOf(statutDe(E, c)), v: vu(c), p: prises.has(c.id) }))
-    .filter(o => o.r >= 0 && !(filmee && o.r === 1) && !(aco && guitareDe(E, o.c) === 'electrique')).sort((a, b) => a.p - b.p || a.r - b.r || a.v - b.v).map(o => o.c);
+    .filter(o => o.r >= 0 && !(filmee && o.r) && !(aco && guitareDe(E, o.c) === 'electrique')).sort((a, b) => a.p - b.p || a.r - b.r || a.v - b.v).map(o => o.c);
 }
 export function preparer(P, E, J, j, type, prises = new Set()) {
   const ph = phase(P, E, j), b = barres(P, E, J, j, type), cours = {};
@@ -200,10 +200,11 @@ export function verifier(P) {
   for (const t of P.parcours) if (!t.items?.length || t.items.some(x => !x.id || !(x.sem > 0))) non('Le parcours « ' + t.nom + ' » est incomplet.');
   return P;
 }
+/* Version 3 : les chansons acquises du programme deviennent « Répertoire », à rejouer régulièrement. */
 /* Échauffements d'origine de plus de 3 minutes : ramenés à trois étapes d'une minute. Un échauffement modifié à la main n'est pas touché. */
 export function alleger(P) {
-  const v = P.maj || 0; if (v >= 2) return false;
-  if (v < 1) chauffe3(P); clarifier(P); P.maj = 2; return true;
+  const v = P.maj || 0; if (v >= 3) return false;
+  if (v < 1) chauffe3(P); if (v < 2) clarifier(P); for (const c of P.chansons || []) if (c.statut === 'acquis') c.statut = 'repertoire'; P.maj = 3; return true;
 }
 function chauffe3(P) {
   const l = Object.values(P.seances).flatMap(s => s.blocs).filter(b => b.type === 'echauffement'), trouve = (p, r) => p?.find(q => r.test(q[1])), chroma = l.map(b => trouve(b.pas, /^Chromatique/)).find(Boolean);

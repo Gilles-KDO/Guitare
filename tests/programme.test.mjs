@@ -75,12 +75,13 @@ test('exercice technique : suite immédiate, rattrapage seulement s’il sert', 
 });
 
 test('les chansons proposées dépendent de leur statut et de la guitare', () => {
-  const x = (t, o = {}) => ({ t, type: 'chanson', min: 5, d: '{chanson}', ...o }), Q = { ...P, chansons: [{ id: 'PAC_1', nom: 'A', statut: 'acquis' }, { id: 'PAC_2', nom: 'B', statut: 'acquis' }, { id: 'PEL_3', nom: 'C', statut: 'acquis' }], seances: { ...P.seances, aco: { nom: 'Acoustique et chant', blocs: [x('Deux chansons', { min: 20, pas: [[10, '{chanson}', ''], [10, '{chanson2}', '']] }), x('Une chanson en entier, filmée')] }, co: { nom: 'Courte', blocs: [x('Une chanson')] }, fx: { nom: 'Fixe', blocs: [x('F', { fixe: 'PAC_1' })] } } };
+  const x = (t, o = {}) => ({ t, type: 'chanson', min: 5, d: '{chanson}', ...o }), Q = { ...P, chansons: [{ id: 'PAC_1', nom: 'A', statut: 'repertoire' }, { id: 'PAC_2', nom: 'B', statut: 'repertoire' }, { id: 'PEL_3', nom: 'C', statut: 'repertoire' }], seances: { ...P.seances, aco: { nom: 'Acoustique et chant', blocs: [x('Deux chansons', { min: 20, pas: [[10, '{chanson}', ''], [10, '{chanson2}', '']] }), x('Une chanson en entier, filmée')] }, co: { nom: 'Courte', blocs: [x('Une chanson')] }, fx: { nom: 'Fixe', blocs: [x('F', { fixe: 'PAC_1' })] } } };
   const E = { ...G.etatNeuf(), perso: [{ id: 'p1', nom: 'D', statut: 'neuf' }] }, J = [{ jour: '2027-01-04', ts: 5, type: 'co', min: 5, temps: { PAC_1: 5 } }], l = s => G.preparer(Q, E, J, '2027-01-05', s);
   assert.deepEqual(l('co')[0].chansons, ['PAC_2', 'PEL_3', 'PAC_1']); assert.equal(l('co')[0].d, 'B');
   assert.deepEqual(l('aco')[0].pas.map(q => q[1]), ['B', 'A']); assert.deepEqual(l('aco')[1].chansons, ['PAC_2', 'PAC_1']);
   E.chansons = { p1: { statut: 'cours' }, PAC_1: { statut: 'revoir' }, PEL_3: { statut: 'neuf' } }; E.sons = { p1: 'acoustique' };
-  assert.deepEqual(l('co')[0].chansons, ['PAC_1', 'p1', 'PAC_2']); assert.deepEqual(l('aco')[0].pas.map(q => q[1]), ['A', 'D']); assert.deepEqual(l('aco')[1].chansons, ['PAC_2', 'PAC_1']);
+  assert.deepEqual(l('co')[0].chansons, ['PAC_2', 'p1', 'PAC_1']); assert.deepEqual(l('aco')[0].pas.map(q => q[1]), ['B', 'D']); assert.deepEqual(l('aco')[1].chansons, ['PAC_2']);
+  E.chansons.PAC_1 = { statut: 'acquis' }; assert.deepEqual(l('co')[0].chansons, ['PAC_2', 'p1']);
   E.sons.p1 = 'electrique'; assert.ok(!l('aco')[0].chansons.includes('p1'));
   E.chansons = Object.fromEntries(['PAC_1', 'PAC_2', 'PEL_3'].map(k => [k, { statut: 'neuf' }])); assert.deepEqual(l('co')[0].chansons, []); assert.deepEqual(l('fx')[0].chansons, ['PAC_1']);
 });
@@ -91,4 +92,9 @@ test('artiste lu dans l’adresse de la leçon', () => {
   assert.equal(artisteDe(u('creep-radio-head-club-0c1'), 'Creep'), 'Radio Head Club');
   for (const [a, t] of [['creep-0c1', 'Creep'], ['singin-in-the-rain-gene-kelly-f1a', 'Singing in the rain'], ['creep-partie-2-f1a', 'Creep'], ['', 'One'], ['ones-u2-f1a', 'One']]) assert.equal(artisteDe(u(a), t), '');
   assert.equal(artisteDe('rien', 'One'), '');
+});
+
+test('les chansons acquises du programme deviennent « Répertoire », une seule fois', () => {
+  const Q = { maj: 2, seances: {}, chansons: [{ id: 'a', statut: 'acquis' }, { id: 'b', statut: 'revoir' }] }; assert.ok(G.alleger(Q)); assert.deepEqual(Q.chansons.map(c => c.statut), ['repertoire', 'revoir']);
+  Q.chansons[0].statut = 'acquis'; assert.equal(G.alleger(Q), false); assert.equal(Q.chansons[0].statut, 'acquis');
 });
