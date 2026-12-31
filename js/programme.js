@@ -16,8 +16,8 @@ export const debutSemaine = (P, w) => plus(lundi(P.debut), 7 * w);
 /* ---- Parcours : chaque élément a une durée en semaines, modifiable, et une marque « acquis ». ---- */
 export function etapes(P, E, id) {
   const t = P.parcours.find(x => x.id === id); if (!t) return [];
-  let s = E.dep[id] ?? t.depart;
-  return t.items.map(x => { const o = E.items[x.id] || {}, sem = o.sem ?? x.sem, r = { ...x, s, e: s + sem, sem, fait: !!o.fait }; s += sem; return r; });
+  let s = E.dep[id] ?? t.depart; const o = E.ordre?.[id], items = o?.length === t.items.length && t.items.every(x => o.includes(x.id)) ? o.map(k => t.items.find(x => x.id === k)) : t.items;
+  return items.map(x => { const o = E.items[x.id] || {}, sem = o.sem ?? x.sem, r = { ...x, s, e: s + sem, sem, fait: !!o.fait, cote: !!(o.fait && o.cote) }; s += sem; return r; });
 }
 const mettre = (E, id, o) => E.items[id] = { ...E.items[id], ...o, ...(o.fait ? { ts: Date.now() } : {}) };
 /* Une semaine de rattrapage (« tampon ») disparaît dès que le parcours a pris du retard. */
@@ -33,7 +33,20 @@ export const aFaire = (P, E, id) => etapes(P, E, id).find(x => !x.fait) || null;
 /* L'étape jouée cette semaine, même cochée acquise en cours de semaine. */
 export function actif(P, E, id, j) { const w = semaine(P, j), l = etapes(P, E, id); return l.find(x => x.s <= w && w < x.e) || l.find(x => !x.fait) || l.at(-1) || null; }
 export const fin = (P, E, id) => etapes(P, E, id).at(-1)?.e ?? 0;
-export function acquis(P, E, id, j) { const c = aFaire(P, E, id), w = semaine(P, j); if (!c || c.s > w) return null; mettre(E, c.id, { sem: w + 1 - c.s, fait: true }); return c; }
+export function acquis(P, E, id, j, cote = false) { const c = aFaire(P, E, id), w = semaine(P, j); if (!c || c.s > w) return null; mettre(E, c.id, { sem: w + 1 - c.s, fait: true, cote }); delete E.chansons?.[c.id]; return c; }
+/* Parcours faits de leçons à jouer : les seuls où une leçon peut être laissée de côté. */
+export const deLecons = (P, t) => t.id !== P.projet?.parcours && t.items.some(x => x.pistes?.length);
+/* Une leçon laissée de côté redevient la leçon du moment, pour sa durée d'origine. Les leçons finies gardent leurs dates, la leçon en cours vient après. */
+export function reprendre(P, E, id, k, j) {
+  const t = P.parcours.find(x => x.id === id), l = etapes(P, E, id), i = l.findIndex(x => x.id === k), x = l[i], w = semaine(P, j); if (!x?.cote) return null;
+  const n = l.findIndex(y => !y.fait), c = n < 0 ? l.length : n, debut = l[c]?.s ?? l.at(-1).e, neuf = t.items.find(y => y.id === k).sem;
+  if (c === i + 1) mettre(E, k, { fait: false, cote: false, sem: Math.max(x.sem, w + 1 - x.s) });
+  else {
+    if (i) mettre(E, l[i - 1].id, { sem: l[i - 1].sem + x.sem }); else E.dep[id] = x.e;
+    mettre(E, k, { fait: false, cote: false, sem: Math.max(0, w - debut) + neuf }); const o = l.map(y => y.id); o.splice(i, 1); o.splice(c - 1, 0, k); (E.ordre ||= {})[id] = o;
+  }
+  return x;
+}
 export function avancer(P, E, id, j) {
   const l = etapes(P, E, id), n = l.findIndex(x => !x.fait), d = l[n]?.s - semaine(P, j); if (!(d > 0)) return null;
   if (n) mettre(E, l[n - 1].id, { sem: Math.max(0, l[n - 1].sem - d) }); else E.dep[id] = l[0].s - d;
@@ -97,8 +110,8 @@ export const guitareDe = (E, c) => { const n = [c.code, c.id, ...(c.pistes || []
 export const seFilmer = b => b.type === 'chanson' && /film|en entier/i.test(b.t);
 /* Passée en « Acquis » depuis moins de quatre semaines, et pas encore filmée depuis. */
 const aValider = (E, J, c, j) => { const o = E.chansons?.[c.id] || c; return o.statut === 'acquis' && o.ts > 0 && ecart(jour(o.ts), j) < 28 && !J.some(e => e.ts >= o.ts && e.filmees?.includes(c.id)); };
-/* Une leçon terminée devient un morceau « Acquis », dont le statut peut ensuite changer comme les autres. Seuls les parcours de morceaux comptent : ni le projet, ni les exercices, ni les révisions. */
-export const leconsFinies = (P, E) => P.parcours.filter(t => t.id !== P.projet?.parcours && t.items.some(x => x.pistes?.length)).flatMap(t => t.items).filter(x => E.items[x.id]?.fait && !x.tampon && !/^révision/i.test(x.nom)).map(x => ({ ...x, statut: 'acquis', ts: E.items[x.id].ts }));
+/* Une leçon terminée devient un morceau « Acquis », ou « À revoir » si elle est laissée de côté, dont le statut peut ensuite changer comme les autres. Seuls les parcours de morceaux comptent : ni le projet, ni les exercices, ni les révisions. */
+export const leconsFinies = (P, E) => P.parcours.filter(t => deLecons(P, t)).flatMap(t => t.items).filter(x => E.items[x.id]?.fait && !x.tampon && !/^révision/i.test(x.nom)).map(x => ({ ...x, statut: E.items[x.id].cote ? 'revoir' : 'acquis', ts: E.items[x.id].ts }));
 const RANGS = ['repertoire', 'cours', 'revoir'];
 /* Répertoire, puis En cours, puis À revoir, et dans chaque statut la moins récemment jouée d'abord. « À démarrer » et « Acquis » ne sont jamais proposés, sauf pour se filmer : là, les chansons acquises récemment passent en tête, suivies du répertoire, à la guitare acoustique comme à l'électrique. Les chansons déjà prises plus tôt dans la séance passent après. */
 function aJouer(P, E, J, s, x, prises, j) {
@@ -243,4 +256,4 @@ export function raccourci(P, E, J, j, cle) {
 export function rallonger(E, j) { let v = false; for (const o of Object.values(E.repos ||= {})) { if (o.k) { o.k--; v = true; } o.depuis = j; } return v; }
 /* Passages ajustés ou créés pendant un essai, à proposer en sortant. */
 export const passagesChanges = (essai, vrai) => essai.boucles.filter(b => { const v = vrai.boucles.find(y => y.id === b.id); return !v || v.a !== b.a || v.b !== b.b || v.nom !== b.nom; });
-export const etatNeuf = () => ({ items: {}, dep: {}, decal: 0, tempos: {}, notes: {}, parties: {}, assoc: {}, chansons: {}, sons: {}, tabs: {}, docs: {}, perso: [], buts: {}, repos: {}, boucles: [], extras: [], bilansVus: {}, sansQuestions: false, auto: false });
+export const etatNeuf = () => ({ items: {}, ordre: {}, dep: {}, decal: 0, tempos: {}, notes: {}, parties: {}, assoc: {}, chansons: {}, sons: {}, tabs: {}, docs: {}, perso: [], buts: {}, repos: {}, boucles: [], extras: [], bilansVus: {}, sansQuestions: false, auto: false });

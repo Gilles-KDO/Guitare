@@ -111,3 +111,12 @@ test('se filmer : une leçon électrique terminée est proposée, même en séan
   const j = G.jour(), E = { ...G.etatNeuf(), items: { PEL_1: { fait: true, ts: Date.now() }, PEL_2: { fait: true, ts: Date.now() } } }, l = () => G.preparer(Q, E, [], j, 'aco').map(b => b.chansons);
   assert.deepEqual(l(), [['PAC_1'], ['PEL_1', 'PAC_1']]); E.chansons.PEL_1 = { statut: 'revoir', ts: Date.now() }; assert.deepEqual(l(), [['PAC_1'], ['PAC_1']]);
 });
+
+test('laisser une leçon de côté, puis la reprendre', () => {
+  const it = (id, sem) => ({ id, nom: id, sem, pistes: [{ f: id, bpm: 60 }] }), Q = { ...P, chansons: [], parcours: [{ id: 'l', nom: 'L', depart: 0, items: [it('a', 2), it('b', 2), it('c', 3)] }] }, E = G.etatNeuf(), d = w => G.debutSemaine(Q, w), l = () => G.etapes(Q, E, 'l').map(x => [x.id, x.s, x.e, x.cote ? 'cote' : x.fait]);
+  G.acquis(Q, E, 'l', d(1), true); assert.deepEqual(l(), [['a', 0, 2, 'cote'], ['b', 2, 4, false], ['c', 4, 7, false]]); assert.equal(G.leconsFinies(Q, E)[0].statut, 'revoir');
+  const E1 = structuredClone(E); G.reprendre(Q, E, 'l', 'a', d(1)); assert.deepEqual(l()[0], ['a', 0, 2, false]);
+  Object.assign(E, E1); G.acquis(Q, E, 'l', d(3)); G.reprendre(Q, E, 'l', 'a', d(5)); assert.deepEqual(l(), [['b', 2, 4, true], ['a', 4, 7, false], ['c', 7, 10, false]]); assert.equal(G.normaliser(Q, E, d(5)), false); assert.equal(G.leconsFinies(Q, E).length, 1);
+  G.acquis(Q, E, 'l', d(6)); assert.equal(G.leconsFinies(Q, E).at(-1).statut, 'acquis'); assert.equal(G.aFaire(Q, E, 'l').id, 'c');
+  const F = G.etatNeuf(); G.acquis(Q, F, 'l', d(0), true); G.reprendre(Q, F, 'l', 'a', d(2)); assert.deepEqual(G.etapes(Q, F, 'l').map(x => [x.id, x.s, x.e]), [['a', 0, 3], ['b', 3, 5], ['c', 5, 8]]);
+});
