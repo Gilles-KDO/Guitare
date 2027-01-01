@@ -13,7 +13,7 @@ Tout reste sur l'appareil, sauf si l'on relie le suivi partagé (voir plus bas).
 - `js/synchro.js` : suivi partagé entre appareils ; `js/fusion.js` : réunion de deux suivis (sans réseau, testé) ; `hors-ligne.js` : ouverture sans connexion, sur téléphone
 - `js/base.js` : stockage et dessin de l'écran
 
-Couleurs des boutons : rouge pour lancer, crème pour le choix en cours, vert pour la vitesse, bleu pour les passages. « Je joue avec » (piste, guitare du fichier, vidéo du cours, silence) est partagé entre un bloc et sa tablature. À la fin d'un bloc, rien ne se coupe : le temps en plus est compté.
+Couleurs des boutons : rouge pour lancer, rouge foncé pour arrêter ou mettre en pause, crème pour le choix en cours, vert pour la vitesse, bleu pour les passages. « Je joue avec » (piste, guitare du fichier, vidéo du cours, silence) est partagé entre un bloc et sa tablature. À la fin d'un bloc, rien ne se coupe : le temps en plus est compté.
 
 Le mode essai travaille dans un espace de stockage séparé (`guitare.essai.*`) : il ne modifie jamais le vrai suivi.
 

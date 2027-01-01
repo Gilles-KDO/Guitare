@@ -123,7 +123,7 @@ button.v{background:#1c3d2c;border-color:#4c8a68}button.bl{background:#1a3049;bo
 .crem{color:var(--cream)}.go.petit{min-height:40px;font-size:17px;padding:0 16px}.play .go.petit{min-height:40px;font-size:17px;padding:0 16px}
 .seg{gap:6px;margin-bottom:10px}.seg>.s{margin-right:4px}.tabh .seg{margin:0}.menu2{background:var(--pan);border-radius:8px;padding:6px 12px;gap:6px 16px}.menu2 .nomp{width:190px;min-height:36px;padding:4px 10px}.finb{margin-top:10px}.tabh .finb{margin:0}.tabh label.c{min-height:36px}
 .etroit{max-width:680px;margin-top:14px}.jeuplein #feuille{padding-top:150px}nav .lien{color:var(--soft)}
-.go.doux{background:#221d1d;border:1px solid var(--line)}.play .pan .bpm{font-size:42px;min-width:58px}.play .pan .row{gap:7px}.play .pan .row .go{padding:0 18px!important}
+button.stop{background:var(--wine);border:1px solid #a3343f;color:#fff}.play .pan .bpm{font-size:42px;min-width:58px}.play .pan .row{gap:7px}.play .pan .row .go{padding:0 18px!important}
 .reglage{padding:8px 12px;margin-top:10px;border-color:var(--line)}.reglage input.court{width:88px;min-height:38px;padding:5px 10px}.reglage button{min-height:38px;padding:6px 10px}.menu2 label{display:flex;align-items:center;gap:8px}.menu2 label.c{gap:0}
 html.split .tabn{display:none}
 @media(max-width:1000px){.tabn{display:none}}
