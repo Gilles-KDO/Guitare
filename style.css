@@ -140,3 +140,11 @@ html.split .tabn{display:none}
 .decoupe button.crayon{margin-left:-6px;padding:6px 11px;border-color:var(--cream)}
 .g3:has(>.pan:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:820px){.g3:has(>.pan:nth-child(4):last-child){grid-template-columns:minmax(0,1fr)}}.split .g3:has(>.pan:nth-child(4):last-child){grid-template-columns:minmax(0,1fr)}
+
+/* ---- Téléphone ---- */
+.tel nav{padding:0 4px;gap:0;justify-content:space-between}.tel nav button:not(.menu,.lien){padding:14px 6px;font-size:15px;flex:1 1 auto}.tel nav .lien{font-size:15px}
+.tel .hero{min-height:0}.tel .hero.ph{padding-top:calc(44vw + 14px);padding-bottom:20px}.tel .hero.ph img{top:-15vw}.tel .hero:not(.ph){padding-top:300px}
+.tel .play{margin-top:8px;gap:14px}.tel .play h1{font-size:32px}.tel .time{font-size:96px}.tel .play .row{gap:8px}.tel .play .row button{padding-inline:12px}.tel .play .go{font-size:20px;min-height:54px}
+.tel .pan{padding:14px}.tel #avis{width:max-content}.tel .tpm{grid-template-columns:minmax(0,1fr) 70px auto}.tel .go.petit{width:auto}
+.tel .hero.ph{padding-top:calc(50vw + 14px)}.tel .jauge{flex:1 1 130px}.tel .rep li{padding:10px 0}
+.tel .play .pan .row{gap:5px}.tel .play .pan .row button.v{padding-inline:9px}.tel .play .pan .row .go{padding:0 12px!important;font-size:18px}.tel .play .pan .bpm{min-width:46px;font-size:38px}
